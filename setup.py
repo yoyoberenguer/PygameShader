@@ -6,7 +6,7 @@ Setup.py file
 Configure the project, build the package and upload the package to PYPI
 
 
-python_version setup.py sdist bdist_wheel (to include the source)
+python setup.py sdist bdist_wheel (to include the source)
 
 [TEST PYPI]
 repository = https://test.pypi.org/
@@ -15,7 +15,6 @@ repository = https://test.pypi.org/
 repository = https://upload.pypi.org/legacy/
 """
 # twine upload --repository testpypi dist/*
-# twine upload --repository pypi dist/pygameshader-1.0.11* --verbose
 
 import setuptools
 try:
@@ -75,13 +74,11 @@ with open("README.md", "r", encoding="utf-8") as fh:
 # pypitest latest version 1.0.29
 
 ext_link_args = ""
-PythonVerMax = 14
+PythonVerMax = 15
 py_requires = "PygameShader requires python3 version 3.6 - %s" % ("3." + str(PythonVerMax - 1))
 # If you are building the project from source with a python version
-# > python 3.11 you can extend the range to force the build process
-# e.g py_minor_versions = [x for x in range(6, 15)] ** compatible until
-# python 3.14
-py_minor_versions = [x for x in range(6, PythonVerMax)]
+# >3.11, you can extend the range to force the build process
+py_minor_versions = range(6, PythonVerMax)
 
 if hasattr(sys, 'version_info'):
     try:
@@ -134,7 +131,8 @@ if plat.startswith("WINDOWS"):
         if len(platform.win32_ver()) == 3:
             release, versioninfo, machine = platform.win32_ver()
 
-    ext_compile_args = [ "/openmp" if OPENMP else "", "/Qpar", "/fp:fast", "/O2", "/Oy", "/Ot", "/W3" ]
+    ext_compile_args = [ "/openmp" if OPENMP else "", "/Qpar", "/fp:fast", "/O2", "/Oy", "/Ot", "/W3",
+                         "/wd4244", "/wd4018", "/wd4551" ]
 
 
 
@@ -227,26 +225,25 @@ if TEST_VERSION:
 else:
     print("\n*** BUILDING PYGAMESHADER VERSION ***  : %s \n" % __VERSION__)
 
-print(
-    "GPU SHADERS INFO"
-    "\nIn order to use the GPU shaders the library CUPY has to be installed on your system\n"
-    "in addition to CUDA Toolkit: v10.2 / v11.0 / v11.1 / v11.2 / v11.3 / v11.4 / v11.5 / "
-    "v11.6 or above.\n"
-    "Please refer to the below link for the full installation guide https://docs.cupy.dev/"
-    "en/stable/install.html\n"
-    "To check if CUDA is installed type nvcc --version in a command prompt.\n")
+if not __CUPY:
+    print(
+        "GPU SHADERS INFO"
+        "\nIn order to use the GPU shaders the library CUPY has to be installed on your system\n"
+        "in addition to CUDA Toolkit: v10.2 / v11.0 / v11.1 / v11.2 / v11.3 / v11.4 / v11.5 / "
+        "v11.6 or above.\n"
+        "Please refer to the below link for the full installation guide https://docs.cupy.dev/"
+        "en/stable/install.html\n"
+        "To check if CUDA is installed type nvcc --version in a command prompt.\n")
 
-# define_macros=[("NPY_NO_DEPRECATED_API", "NPY_1_7_API_VERSION")]),
 setuptools.setup(
     name="pygameshader",
-    version= __VERSION__,       # testing version "1.0.27",
+    version= __VERSION__,
     author="Yoann Berenguer",
     author_email="yoyoberenguer@hotmail.com",
     description="Pygame effects for 2D video game and arcade game",
     long_description=long_description,
     long_description_content_type="text/markdown",
     url="https://github.com/yoyoberenguer/PygameShader",
-    # packages=setuptools.find_packages(),
     packages=['PygameShader'],
     ext_modules=cythonize(module_list=[
         Extension("PygameShader.shader", ["PygameShader/shader.pyx"],
@@ -296,7 +293,7 @@ setuptools.setup(
     ], quiet=True),
 
     include_dirs=[numpy.get_include()],
-    license='GNU General Public License v3.0',
+    license='GPL-3.0-only',
 
     classifiers=[
         'Development Status :: 4 - Beta',
@@ -319,7 +316,6 @@ setuptools.setup(
         'Programming Language :: Python :: 3.11',
         'Programming Language :: Python :: 3.12',
         'Programming Language :: Python :: 3.13',
-        'License :: OSI Approved :: GNU General Public License v3 (GPLv3)',
         'Topic :: Software Development :: Libraries :: pygame',
         'Topic :: Software Development :: Build Tools',
     ],
@@ -327,8 +323,7 @@ setuptools.setup(
     install_requires=[
         'setuptools>=39.2.1',
         'Cython>=0.28',
-        'numpy>=1.18',
-        'pygame>=2.0'
+        'numpy>=1.18'
         # cupy
 
     ],
@@ -346,7 +341,6 @@ setuptools.setup(
           'PygameShader/__init__.py',
           'PygameShader/__init__.pxd',
           'PygameShader/Dithering.py',
-          'PygameShader/setup_shader.py',
           'PygameShader/BlendFlags.pxd',
           'PygameShader/BlendFlags.pyx',
           'PygameShader/shader.pyx',
@@ -460,9 +454,8 @@ setuptools.setup(
          ])
     ],
 
-    project_urls={  # Optional
+    project_urls={
         'Bug Reports': 'https://github.com/yoyoberenguer/PygameShader/issues',
         'Source': 'https://github.com/yoyoberenguer/PygameShader',
     },
 )
-
