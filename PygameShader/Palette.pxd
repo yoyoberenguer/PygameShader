@@ -40,6 +40,11 @@ warnings.filterwarnings("ignore", category=FutureWarning)
 warnings.filterwarnings("ignore", category=RuntimeWarning)
 warnings.filterwarnings("ignore", category=ImportWarning)
 
+import numpy
+cimport numpy as np
+np.import_array()
+
+from libc.math cimport powf as pow
 cdef extern from 'Include/Shaderlib.c':
 
     packed struct rgb:
@@ -50,34 +55,69 @@ cdef extern from 'Include/Shaderlib.c':
     rgb struct_hsl_to_rgb(const float h, const float s, const float l)nogil;
 
 
+
 cpdef void palette_change(
     object image_surface,
-    object color_palette,
-    object temp_buffer
+    const unsigned char [:, ::1] color_palette
 )
 
 cdef void palette_change_c(
-    const Py_ssize_t w,
-    const Py_ssize_t h,
-    const Py_ssize_t p_length,
-    unsigned char [:, :, :] image_surface,
-    float [:, :] color_palette,
-    float [:, ::1] temp_buffer
+    const Py_ssize_t length,
+    unsigned char[::1] rgb_array,
+    const unsigned char[:, ::1] color_palette,
+    const unsigned short int bytesize
+    ) nogil
+
+
+
+cpdef void palette_quantize_cielab(
+    object image_surface,
+    const unsigned char[:, ::1] color_palette,
+)
+
+cdef void rgb_to_lab(
+        float * red,
+        float * green,
+        float * blue
+) nogil
+
+cdef void palette_to_cielab(
+    const unsigned char *color_palette,
+    const Py_ssize_t palette_size,
+    float * lab_palette,
+    const unsigned short int bytesize
+) nogil
+
+
+cdef void palette_quantize_cielab_c(
+    const Py_ssize_t length,
+    unsigned char[::1] rgb_array,
+    const unsigned char[:, ::1] color_palette,
+    const unsigned short int bytesize
 )nogil
 
 
-cpdef object make_palette(
-    const int width,
-    const float fh,
-    const float fs,
-    const float fl)
+
+
+
+cpdef np.ndarray[np.uint8_t, ndim=1] make_palette(
+    const int palette_size,
+    const float hue_scale,
+    const float saturation,
+    const float lightness_scale
+)
 
 cdef unsigned int [::1] make_palette_c(
-    const int width,
-    const float fh,
-    const float fs,
-    const float fl)
+    const int palette_size,
+    const float hue_scale,
+    const float saturation,
+    const float lightness_scale
+)
 
-cpdef object create_surface_from_palette(unsigned int [::1] palette_c)
+cpdef object create_surface_from_palette(
+    const unsigned int[::1] palette_c,
+    const Py_ssize_t width,
+    const Py_ssize_t height
+)
 
 

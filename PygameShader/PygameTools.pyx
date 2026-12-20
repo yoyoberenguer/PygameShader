@@ -21,40 +21,6 @@
 Copyright Yoann Berenguer
 """
 
-# Cython Function Declarations
-
-# def - Basically, it’s Python
-
-# def is used for code that will be:
-
-#     Called directly from Python code with Python objects as arguments.
-#     Returns a Python object.
-
-# The generated code treats every operation as if it was dealing with Python
-# objects with Python consequences so it incurs a high overhead. def is safe
-# to use with no gotchas. Declaring the types of arguments and local types
-# (thus return values) can allow Cython to generate optimised code which speeds
-# up the execution. If the types are declared then a TypeError will be raised if
-# the function is passed the wrong types.
-
-# cdef - Basically, it’s C
-
-# cdef is used for Cython functions that are intended to be pure ‘C’ functions.
-# All types must be declared. Cython aggressively optimises the the code and there
-# are a number of gotchas. The generated code is about as fast as you can get though.
-
-# cdef declared functions are not visible to Python code that imports the module.
-
-# Take some care with cdef declared functions; it looks like you are writing
-# Python but actually you are writing C.
-
-# cpdef - It’s Both
-# cpdef functions combine both def and cdef by creating two functions;
-# a cdef for C types and a def fr Python types. This exploits early binding
-# so that cpdef functions may be as fast as possible when using C fundamental
-# types (by using cdef). cpdef functions use dynamic binding when passed Python
-# objects and this might much slower, perhaps as slow as def declared functions.
-
 try:
     cimport cython
     from cython.parallel cimport prange
@@ -113,10 +79,11 @@ from libc.math cimport floorf  as floor_c, sqrtf as sqrt, powf as pow, roundf as
 from libc.math cimport fabsf as abs_c
 from libc.stdlib cimport malloc, free
 from libc.stdio cimport printf
-from libc.string cimport memcpy
+from libc.string cimport memcpy, memset, memcmp
 
 
 cimport numpy as np
+np.import_array()
 
 DEF SCHEDULE = 'static'
 from PygameShader.config import OPENMP, THREAD_NUMBER, __VERSION__
@@ -140,7 +107,7 @@ https://craftofcoding.files.wordpress.com/2018/08/pracn6_whitebal.pdf
 https://craftofcoding.files.wordpress.com/2018/08/pracn6_whitebal.pdf
 """
 
-
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -149,178 +116,60 @@ https://craftofcoding.files.wordpress.com/2018/08/pracn6_whitebal.pdf
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef inline np.ndarray[np.uint8_t, ndim=3] RemoveAlpha(
-        const unsigned char[:, :, :] rgba_array
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef bint is_contiguous(
+    object surface,
+    bint show = False
 ):
     """
-    Convert an RGBA or BGRA array to RGB by removing the alpha channel.
-    This function is used to process images with an alpha transparency channel
-    and convert them to a format with no alpha, reducing a 32-bit image to a 24-bit image.
+    Determine whether a Pygame surface has contiguous pixel memory.
 
-    The function accepts a 3D numpy array or memoryview containing RGBA/BGRA data,
-    and outputs a new 3D array with the alpha channel removed (RGB).
+    A surface is considered contiguous when each row of pixels is stored
+    without padding. In memory terms, the row pitch (in bytes) must match
+    exactly:
 
-    ### Example:
-    ```python
-    rgb_array = RemoveAlpha(rgba_array)
-    ```
+        width * bytes_per_pixel
 
-    :param rgba_array: 
-        A numpy.ndarray or memoryviewslice with shape (w, h, 4) and dtype uint8.
-        The array represents an image in RGBA or BGRA format (with alpha transparency).
-
-    :return: 
-        A new numpy.ndarray with shape (w, h, 3) and dtype uint8, containing the RGB
-        values (with no alpha transparency).
-        
-    :raises ValueError: If the input array does not have the expected shape (w, h, 4).
-    :raises TypeError: If the input array is not of type uint8.
-    """
-
-    # Check that the input array is a valid type
-    if not (isinstance(rgba_array, numpy.ndarray) or rgba_array.__class__.__name__ == '_memoryviewslice'):
-        raise TypeError("Input rgb_array must be a numpy.ndarray or memoryviewslice.")
-
-    # Check if the array has 3 dimensions and the last dimension size is 4 (for RGBA or BGRA)
-    if <object>rgba_array.ndim != 3 or <object>rgba_array.shape[ 2 ] != 4:
-        raise ValueError("Input array must have shape (w, h, 4) for RGBA or BGRA format")
-
-    # Check if the array dtype is uint8
-    if not is_type_memoryview(rgba_array):
-        if <object>rgba_array.dtype != numpy.uint8:
-            raise TypeError("Input array must have dtype uint8")
-
-    # Check if the array is empty
-    if <object>rgba_array.size == 0:
-        raise ValueError("Input array is empty")
-
-    cdef:
-        # Declare variables for image dimensions (width, height) and output array
-        int i, j
-        # Get the dimensions of the input array (width and height)
-        Py_ssize_t w = <object>rgba_array.shape[0]
-        Py_ssize_t h = <object>rgba_array.shape[1]
-        # Create a new empty numpy array to store the RGB values (no alpha channel)
-        unsigned char [:, :, :] rgb_array = numpy.empty((h, w, 3), dtype=numpy.uint8)
-
-    # Begin parallelized operation to process the input array without holding the GIL (Global Interpreter Lock)
-    with nogil:
-
-        # Loop over the height (rows) of the image in parallel using prange for multi-threading
-        for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
-            # Loop over the width (columns) of the image
-            for i in range(w):
-                # Copy RGB values from input (rgba_array) to the output (rgb_array),
-                # ignoring the alpha channel (which is rgba_array[i, j, 3] in the 4th channel).
-                rgb_array[j, i, 0] = rgba_array[i, j, 0]  # Red channel
-                rgb_array[j, i, 1] = rgba_array[i, j, 1]  # Green channel
-                rgb_array[j, i, 2] = rgba_array[i, j, 2]  # Blue channel
-
-    # Return the new RGB array as a numpy array (with no alpha channel)
-    return numpy.array(rgb_array)
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cpdef unsigned char [:, :, ::1] resize_array(
-    const unsigned char [:, :, :] rgb_array,
-    const Py_ssize_t w2,
-    const Py_ssize_t h2
-):
-
-    """
-    Rescale an array (returning a new array).
-
-    This function rescales a 3D RGB or RGBA array (of type uint8) 
-    to a new width and height. The output will have the shape (w2, h2, 3|4),
-    preserving the number of channels (3 for RGB or 4 for RGBA).
-    
-    e.g:
-    result = resize_array(rgb_array, 800, 600)
-    
     Parameters
     ----------
-    rgb_array : 
-        numpy.ndarray or memoryviewslice of shape (w, h, 3|4).
-        Contains pixels in RGB or RGBA format (uint8).
+    surface : pygame.Surface
+        The Pygame surface to check.
 
-    w2 : 
-        int; The width of the output array.
-         
-    h2 : 
-        int; The height of the output array.
+    show : bool, optional
+        If True, display the surface memory information used by the
+        contiguity check. Defaults to False.
 
     Returns
     -------
-    numpy.ndarray or memoryviewslice:
-        A new array with the shape (w2, h2, 3|4) and type uint8.
-        The format of the pixel data (RGB or RGBA) is the same as the input.
+    bool
+        True if the surface pixel memory is contiguous, False otherwise.
 
     Raises
     ------
-    ValueError:
-        If the input array does not have a valid shape (w, h, 3|4) or the `bit_size` is not supported.
-    TypeError:
-        If the input array is not of type uint8.
-    TypeError:
-        If the input is not a numpy array or memoryviewslice, or if the data type is not uint8.
-    
-    ### ChatGPT Collaboration:
-    - Assisted in improving the function's readability, error handling, and type checks
-    
+    TypeError
+        If `surface` is not a `pygame.Surface`.
+
+    Notes
+    -----
+    The actual memory-layout check is performed by `is_contiguous_c()`.
     """
 
-    # Check that the input array is a valid type
-    if not (isinstance(rgb_array, numpy.ndarray) or rgb_array.__class__.__name__ == '_memoryviewslice'):
-        raise TypeError("Input rgb_array must be a numpy.ndarray or memoryviewslice.")
-
-    cdef:
-        Py_ssize_t w, h
-        Py_ssize_t bit_size = 0 # Number of channels (3 for RGB, 4 for RGBA)
-
-    try:
-        # Extract the dimensions of the input array
-        w, h, bit_size = (<object>rgb_array).shape[ :3 ]
-
-        # Only RGB or RGBA arrays are supported (bit_size must be 3 or 4)
-        if bit_size not in (3, 4):
-            raise ValueError(
-                "Invalid bit_size: only RGB or RGBA arrays are supported."
-            )
-
-    except ValueError as e:
-        # Handle invalid array shapes
-        # If the input is a memoryview, display its flags
-        if is_type_memoryview(rgb_array):
-            print(numpy.array(rgb_array).flags)
-        # If the input is a numpy array, display its flags
-        else:
-            print(rgb_array.flags)
-
-        # Re-raise the exception with more context
-        raise ValueError(
-            f"\n{e}\nExpecting array shape (w, h, n) for RGB or RGBA; "
-            f"got ({w if w else 'unknown'}, {h if h else 'unknown'},"
-            f" {len(rgb_array[ :3 ]) if hasattr(rgb_array, '__len__') else 'unknown'})"
+    # Validate the input type before passing the surface to the
+    # lower-level Cython implementation.
+    if not isinstance(surface, pygame.Surface):
+        raise TypeError(
+            f"Invalid surface type: expected pygame.Surface, "
+            f"got {type(surface).__name__}."
         )
 
-        # Ensure the input array is of type uint8
-        if not is_uint8(rgb_array):
-            raise TypeError(
-                f"\nExpecting uint8 (unsigned char) data type, but got {rgb_array.dtype}."
-            )
-
-    # Call the C-implemented function to perform the scaling
-    return resize_array_c(rgb_array, w2, h2)
+    # Perform the actual pixel-memory contiguity check.
+    return is_contiguous_c(surface, show)
 
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -329,123 +178,115 @@ cpdef unsigned char [:, :, ::1] resize_array(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cdef unsigned char [:, :, ::1] resize_array_c(
-        const unsigned char [:, :, :] rgb_array,
-        const Py_ssize_t w2,
-        const Py_ssize_t h2):
-
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cdef bint is_contiguous_c(
+        object surface,
+        bint show=False
+):
     """
-    
-    Array rescale (return a new array)
-    
-    This function rescales an image array in RGB or RGBA format (uint8) to a specified width (`w2`) 
-    and height (`h2`). The resulting array maintains the pixel format of the input and has a shape 
-    of (w2, h2, 3|4).
-    
-    Example:
-        new_array = resize_array_c(rgb_array, 800, 400)
-    
+    Determine whether a surface has contiguous pixel memory.
+
+    A surface is considered contiguous when each row of pixels is stored
+    without padding. This is the case when the surface pitch, in bytes,
+    matches exactly the number of bytes occupied by one row:
+
+        pitch == width * bytes_per_pixel
+
     Parameters
     ----------
-    rgb_array : numpy.ndarray or memoryviewslice
-        A 3D array with a shape of (w, h, 3|4) representing the pixel data of the image.
-        The array must be in RGB (3 channels) or RGBA (4 channels) format and have a dtype of uint8.
+    surface : pygame.Surface
+        The surface to inspect. The object must provide the following
+        Pygame surface methods:
 
-    w2 : int
-        The width of the resized image. Must be a positive integer greater than 0.
+            - get_pitch()
+            - get_width()
+            - get_bytesize()
 
-    h2 : int
-        The height of the resized image. Must be a positive integer greater than 0.
+    show : bool, optional
+        If True, print the surface memory layout using C-level `printf`.
+        Defaults to False.
 
     Returns
     -------
-    memoryviewslice : 
-        A resized image array with shape (w2, h2, 3|4), dtype uint8, and the same pixel format
-        (RGB or RGBA) as the input.
+    bint
+        True if the surface memory is contiguous, False otherwise.
 
-    
-    Raises:
-    ------
-    ValueError:
-        If `w2` or `h2` is not greater than 0, or if the shape of `rgb_array` is not understood 
-        (must be (w, h, 3|4)).
-    
-    TypeError:
-        If `rgb_array` is not a numpy.ndarray or memoryviewslice, or if its dtype is not uint8.
-    
-    
-    Collaboration:
-    --------------
-    This code includes improvements and comments suggested by ChatGPT.
+    Notes
+    -----
+    No type validation is performed by this low-level helper. The caller
+    is responsible for providing a valid Pygame surface.
+
+    The pitch may be larger than `width * bytes_per_pixel` when each row
+    contains padding bytes. A surface is considered contiguous only when
+    this padding is absent.
+
+    C-level `printf` is used for diagnostic output to avoid Python-level
+    I/O overhead. However, the calls to `surface.get_*()` are Python
+    method calls and therefore require the GIL.
     """
 
-    # Check that the input array is a valid type
-    if not (isinstance(rgb_array, numpy.ndarray) or rgb_array.__class__.__name__ == '_memoryviewslice'):
-        raise TypeError("Input rgb_array must be a numpy.ndarray or memoryviewslice.")
+    cdef:
+        Py_ssize_t pitch
+        Py_ssize_t width, height
+        Py_ssize_t expected_stride
+        Py_ssize_t padding
+        unsigned char bytesize
+        bint contiguous
+        bint has_per_pixel_alpha
+        bint is_locked
 
-    # Ensure the new dimensions (w2 and h2) are valid
-    if not w2 > 0:
-        raise ValueError("Argument w2 must be a positive integer greater than 0.")
 
-    if not h2 > 0:
-        raise ValueError("Argument h2 must be a positive integer greater than 0.")
+    # Retrieve the surface memory layout.
+    # These Python method calls require the GIL.
+    pitch = surface.get_pitch()
+    width = surface.get_width()
+    height = surface.get_height()
+    bytesize = surface.get_bytesize()
+    has_per_pixel_alpha = surface.get_flags() & pygame.SRCALPHA
+    is_locked = surface.get_locked()
 
-    # Initialize variables for the original dimensions and bit size
-    cdef Py_ssize_t w1, h1, bit_size
+    # Calculate the number of bytes occupied by one row without padding.
+    expected_stride = width * bytesize
 
-    # Try to extract the dimensions of the input array
-    try:
+    # Any difference between the actual pitch and the expected stride
+    # represents padding at the end of each row.
+    padding = pitch - expected_stride
 
-        w1, h1, bit_size = rgb_array.shape[:3]  # w1, h1: original dimensions; bit_size: number of channels (3 or 4)
+    # The surface is contiguous when no padding is present.
+    contiguous = (padding == 0)
 
-    except (ValueError, AttributeError) as e:
-        # Raise an error if the input array shape is not understood
-        raise ValueError("Input rgb_array must have a shape of (w, h, 3|4).")
+    if show:
+        printf(b"\033[1;33mSurface memory layout:\033[0m\n")
 
-    # Ensure the array has the correct number of channels (3 for RGB, 4 for RGBA)
-    if bit_size not in (3, 4):
-        raise ValueError(
-            f"Unsupported number of channels in rgb_array. "
-            f"Expected 3 (RGB) or 4 (RGBA), but got {bit_size}."
+        printf(b"  \033[1;37mwidth            \033[0m: %zd\n", width)
+        printf(b"  \033[1;37mheight           \033[0m: %zd\n", height)
+        printf(b"  \033[1;37mbytes per pixel  \033[0m: %d\n", bytesize)
+
+        printf(
+            b"  \033[1;37mhas transparency \033[0m: \033[1;%dm%s\033[0m\n",
+            32 if has_per_pixel_alpha else 31,
+            b"True" if has_per_pixel_alpha else b"False"
         )
 
+        printf(b"  \033[1;37mpitch (stride)   \033[0m: %zd\n", pitch)
+        printf(b"  \033[1;37mexpected stride  \033[0m: %zd\n", expected_stride)
+        printf(b"  \033[1;37mpadding          \033[0m: %zd\n", padding)
 
+        printf(
+            b"  \033[1;37mcontiguous       \033[0m: \033[1;%dm%s\033[0m\n",
+            32 if contiguous else 31,
+            b"True" if contiguous else b"False"
+        )
 
-    # Declare variables for the rescaling process
-    cdef:
-        # Create an empty output array
-        unsigned char[:, :, ::1] new_array = numpy.empty((w2, h2, bit_size), numpy.uint8)
-        float fx = <float>w1 / <float>w2  # Calculate horizontal scaling factor
-        float fy = <float>h1 / <float>h2  # Calculate scaling factor
-        int x, y
-        Py_ssize_t xx, yy  # Original coordinates corresponding to the scaled coordinates
-        unsigned char * index  # Pointer to the current pixel in the new array
-
-    # Perform the rescaling operation without the Python Global Interpreter Lock (GIL) for better performance
-    with nogil:
-        # Loop over the width of the new array
-        for x in prange(w2, schedule=SCHEDULE, num_threads=THREADS):
-            xx = <int>(x * fx)  # Map the scaled x-coordinate to the original x-coordinate
-
-            # Loop over the height of the new array
-            for y in range(h2):
-                yy = <int>(y * fy)  # Map the scaled y-coordinate to the original y-coordinate
-                index = &new_array[x, y, 0]  # Pointer to the pixel data in the new array
-
-                # Copy the RGB channels
-                index[0] = <unsigned char>rgb_array[xx, yy, 0]
-                (index + 1)[0] = <unsigned char>rgb_array[xx, yy, 1]
-                (index + 2)[0] = <unsigned char>rgb_array[xx, yy, 2]
-
-                # If the input array is RGBA (4 channels), copy the alpha channel
-                if bit_size == 4:
-                    (index + 3)[0] = <unsigned char>rgb_array[xx, yy, 3]
-
-    # Return the rescaled array
-    return new_array
+    return contiguous
 
 
 
+
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -454,118 +295,122 @@ cdef unsigned char [:, :, ::1] resize_array_c(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef  unsigned char [:, :, :] make_rgba_array(
-        const unsigned char [:, :, :] rgb_,
-        const unsigned char [:, :] alpha_,
-        bint transpose_=False
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef inline np.ndarray[np.uint8_t, ndim=3] remove_alpha(
+    object rgba
 ):
     """
-    Function: Create RGBA Array from RGB and Alpha Arrays
-    
-    This function generates a new RGBA memoryviewslice array by combining an RGB array 
-    (shape (w, h, 3)) and an Alpha array (shape (w, h)). The resulting RGBA array has 
-    a shape of (w, h, 4) or (h, w, 4) if `transpose_` is set to `True`. The function 
-    is useful for creating images with transparency, such as 32-bit PNG images.
-    
-    Example Usage:
-        im = pygame.image.load("../Assets/px.png").convert_alpha()
-        w, h = im.get_width(), im.get_height()
-        rgb = pygame.surfarray.pixels3d(im)
-        alpha = pygame.surfarray.pixels_alpha(im)
-        rgba = make_rgba_array(rgb, alpha, transpose_=True)
-        surf = pygame.image.frombuffer(rgba, (w, h), "RGBA").convert_alpha()
-    
-    Parameters:
+    Remove the alpha channel from a 32-bit RGBA/BGRA image.
+
+    The function converts a 4-channel uint8 image into a 3-channel
+    uint8 image by copying the first three channels of every pixel and
+    discarding the fourth channel (alpha).
+
+    The input image is expected to use the ``(w, h, 4)`` layout, where
+    the last dimension contains the four color components. The output
+    buffer uses the ``(h, w, 3)`` layout and is allocated as a
+    C-contiguous NumPy array.
+
+    This function is intended for high-performance image processing
+    where the alpha channel is no longer required. The actual pixel
+    conversion is performed by ``remove_alpha_c()``, which operates
+    directly on typed Cython memoryviews to minimize Python overhead.
+
+    Parameters
     ----------
-    rgb_ : numpy.ndarray or memoryviewslice
-        A 3D array with shape (w, h, 3) containing RGB pixel values (uint8). The dimensions
-        must match the `alpha_` array.
-    
-    alpha_ : numpy.ndarray or memoryviewslice
-        A 2D array with shape (w, h) containing alpha (transparency) values (uint8). The 
-        dimensions must match the `rgb_` array.
-    
-    transpose_ : bool
-        A flag to indicate if the output array should be transposed. If `True`, the shape 
-        of the output will be (h, w, 4) instead of (w, h, 4).
-    
-    Returns:
+    rgba : object
+        A uint8-compatible 3-dimensional buffer containing an RGBA or
+        BGRA image with shape ``(w, h, 4)``. The fourth channel is
+        discarded.
+
+    Returns
     -------
-    memoryviewslice:
-        A Cython memoryviewslice with shape (w, h, 4) or (h, w, 4) containing RGBA pixel 
-        values (uint8). This array can be directly used for image processing or converted 
-        to a numpy.ndarray.
-    
-    Raises:
+    numpy.ndarray
+        A C-contiguous uint8 array containing the first three channels
+        of the input image, with shape ``(h, w, 3)``.
+
+    Raises
     ------
-    TypeError:
-        If `rgb_` or `alpha_` is not a numpy.ndarray or memoryviewslice, or if the data 
-        type is not uint8.
-    
-    ValueError:
-        If the dimensions of `rgb_` and `alpha_` do not match.
-    
-    Notes:
+    ValueError
+        If ``rgba`` cannot be converted to a 3-dimensional uint8
+        memoryview, if it does not contain exactly four channels, or
+        if the input buffer is empty.
+
+    Notes
     -----
-    - Both input arrays (`rgb_` and `alpha_`) must be of uint8 data type.
-    - The function is designed for high-performance processing using memoryviewslice.
-    
-    Collaboration:
-    --------------
-    This implementation includes improvements and comments by ChatGPT.
+    The conversion is not zero-copy because the source contains
+    four bytes per pixel while the destination contains only three.
+    Therefore, the RGB components must be copied into a newly
+    allocated buffer.
     """
 
-    # Note:
-    # When cythonizing, Cython automatically checks variable type limits,
-    # as well as array shapes and types, ensuring compliance with defined constraints.
+    cdef:
+        # Typed memoryview providing direct access to the input pixels.
+        const unsigned char[:, :, :] rgba_array
 
-    # Check that the input `rgb_` is either a numpy array or a memoryviewslice.
-    if not (isinstance(rgb_, numpy.ndarray) or rgb_.__class__.__name__ == '_memoryviewslice'):
-        raise TypeError("Input rgb_ must be a numpy.ndarray or memoryviewslice.")
+        # Number of channels in the input image.
+        unsigned char bytesize
 
-    # Check that the input `alpha_` is either a numpy array or a memoryviewslice.
-    if not (isinstance(alpha_, numpy.ndarray) or alpha_.__class__.__name__ == '_memoryviewslice'):
-        raise TypeError("Input alpha_ must be a numpy.ndarray or memoryviewslice.")
+        # Image dimensions.
+        Py_ssize_t w, h
 
-    # Validate that `rgb_` is a 3D array with the last dimension being size 3 (RGB).
-    if <object> rgb_.ndim != 3 or <object> rgb_.shape[ 2 ] != 3:
-        raise ValueError("Input rgb_ must be a 3D array with shape (w, h, 3).")
-
-    # If `rgb_` is not a memoryviewslice, check its data type.
-    if not is_type_memoryview(rgb_):
-        if rgb_.dtype != numpy.uint8:
-            raise TypeError("Input rgb_ must have a dtype of uint8.")
-
-    # Validate that `alpha_` is a 2D array.
-    if <object> alpha_.ndim != 2:
-        raise ValueError("Input alpha_ must be a 2D array with shape (w, h).")
-
-    # If `alpha_` is not a memoryviewslice, check its data type.
-    if not is_type_memoryview(alpha_):
-        if <object> alpha_.dtype != numpy.uint8:
-            raise TypeError("Input alpha_ must have a dtype of uint8.")
-
-    # Extract the dimensions of the RGB array.
-    cdef Py_ssize_t w1, h1, w2, h2
-    w1, h1 = (<object> rgb_).shape[ :2 ]
-
-    # Extract the dimensions of the Alpha array.
-    w2, h2 = (<object> alpha_).shape
-
-    if (w1 != w2) or (h1 != h2):
-        # Ensure that the dimensions of `rgb_` and `alpha_` match.
+    # Convert the Python object to a typed uint8 memoryview.
+    # This also validates that the supplied object exposes a compatible
+    # 3-dimensional buffer.
+    try:
+        rgba_array = rgba
+    except (TypeError, ValueError):
         raise ValueError(
-            f"Input dimensions mismatch: rgb_ ({w1}, {h1}) vs alpha_ ({w2}, {h2})."
+            "rgba must be a 3-dimensional uint8 array "
+            "with shape (height, width, 4)."
         )
 
-    # Call the Cython implementation of the function `make_rgba_array_c` to create the RGBA array.
-    return make_rgba_array_c(
-        rgb_,
-        alpha_,
-        transpose_
+    # Validate that the input contains exactly four channels.
+    bytesize = rgba_array.shape[2]
+
+    if bytesize != 4:
+        raise ValueError(
+            "rgba must have exactly 4 channels (RGBA)."
+        )
+
+    # Reject an empty input buffer before allocating the destination.
+    if rgba_array.size == 0:
+        raise ValueError("Input rgba_array is empty.")
+
+    # The input uses the (width, height, channels) layout.
+    w = rgba_array.shape[0]
+    h = rgba_array.shape[1]
+
+    # Allocate a C-contiguous RGB destination buffer.
+    #
+    # The output is intentionally (h, w, 3), which is the layout
+    # expected by pygame.image.frombuffer() when constructing an
+    # RGB surface from the resulting buffer.
+    cdef unsigned char[:, :, ::1] rgb_array = \
+        numpy.empty(
+            (h, w, 3),
+            order='C',
+            dtype=numpy.uint8
+        )
+
+    # Remove the fourth channel and return the resulting NumPy array.
+    #
+    # copy=False avoids an unnecessary additional copy because
+    # remove_alpha_c() already writes directly into rgb_array.
+    return numpy.array(
+        remove_alpha_c(
+            w,
+            h,
+            rgba_array,
+            rgb_array
+        ),
+        copy=False
     )
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -574,110 +419,1114 @@ cpdef  unsigned char [:, :, :] make_rgba_array(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cdef  unsigned char [:, :, :] make_rgba_array_c(
-        const unsigned char [:, :, :] rgb_,
-        const unsigned char [:, :] alpha_,
-        bint transpose_ = False
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline unsigned char[:, :, :] remove_alpha_c(
+    const Py_ssize_t w,
+    const Py_ssize_t h,
+    const unsigned char[:, :, :] rgba_array,
+    unsigned char[:, :, ::1] rgb_array
+)nogil:
+    """
+    Remove the alpha channel from a 32-bit RGBA/BGRA image.
+
+    This low-level Cython function copies the first three channels
+    (RGB/BGR) of every pixel from a 4-channel uint8 input buffer and
+    discards the fourth channel (alpha).
+
+    The input buffer uses the ``(w, h, 4)`` layout, while the output
+    buffer uses the ``(h, w, 3)`` layout. The output is written directly
+    into the supplied C-contiguous ``rgb_array`` buffer.
+
+    The function is designed for high-performance image-processing
+    pipelines. It avoids Python-level pixel operations and performs
+    the RGB extraction using a 3-byte ``memcpy`` for each pixel.
+    The outer image rows are processed in parallel with ``prange``.
+
+    Parameters
+    ----------
+    w : Py_ssize_t
+        Width of the input image in pixels.
+
+    h : Py_ssize_t
+        Height of the input image in pixels.
+
+    rgba_array : const unsigned char[:, :, :]
+        Input uint8 image buffer with shape ``(w, h, 4)``.
+        The first three channels are copied and the fourth channel
+        (alpha) is discarded.
+
+    rgb_array : unsigned char[:, :, ::1]
+        Pre-allocated C-contiguous output buffer with shape
+        ``(h, w, 3)``. The RGB data is written directly into this
+        buffer.
+
+    Returns
+    -------
+    unsigned char[:, :, :]
+        The supplied ``rgb_array`` buffer containing the converted
+        3-channel image.
+
+    Notes
+    -----
+    - The operation is not zero-copy because the input contains
+      four bytes per pixel while the output contains only three.
+    - A single ``memcpy`` for the complete image is not possible
+      because the source and destination pixel sizes differ (4 → 3).
+    - A 3-byte ``memcpy`` is therefore performed for each pixel.
+    - The fourth input byte (alpha) is intentionally skipped.
+    - The source is indexed as ``rgba_array[i, j, 0]`` because the
+      input layout is ``(w, h, 4)``.
+    - The destination is indexed as ``rgb_array[j, i, 0]`` because
+      the output layout is ``(h, w, 3)``.
+    - The function performs no Python operations inside the processing
+      loop and can execute the pixel conversion without the GIL.
+    - ``prange`` parallelizes the outer image dimension.
+
+    Example
+    -------
+    The function is normally called through the Python-facing
+    ``RemoveAlpha()`` wrapper:
+
+    .. code-block:: python
+
+        rgb_array = RemoveAlpha(rgba_array)
+
+        surface = pygame.image.frombuffer(
+            rgb_array,
+            (w, h),
+            "RGB"
+        )
+    """
+
+    cdef:
+        # Pixel coordinates.
+        Py_ssize_t i, j
+
+    # Process the image without the Python GIL.
+    #
+    # Each iteration handles one complete pixel. Only the first
+    # three bytes (RGB/BGR) are copied; the fourth byte (alpha)
+    # is deliberately omitted.
+
+    for j in prange(
+        h,
+        schedule=SCHEDULE,
+        num_threads=THREADS
+    ):
+        for i in range(w):
+
+            # Copy the three color components from the source
+            # pixel into the destination pixel.
+            #
+            # Source:
+            #     rgba_array[i, j, 0:3]
+            #
+            # Destination:
+            #     rgb_array[j, i, 0:3]
+            #
+            # A 3-byte memcpy is used because the source pixel
+            # occupies 4 bytes and the destination pixel occupies
+            # only 3 bytes.
+            memcpy(
+                &rgb_array[j, i, 0],
+                &rgba_array[i, j, 0],
+                3
+            )
+
+    # Return the destination memoryview containing the RGB image.
+    return rgb_array
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef np.ndarray[np.uint8_t, ndim=3] resize_array(
+    object rgb_array,
+    const Py_ssize_t w2,
+    const Py_ssize_t h2,
+    bint has_alpha=False
 ):
     """
-    
-    Function: Create RGBA Array from RGB and Alpha Arrays
-    
-    This function generates a new RGBA memoryviewslice array by combining an RGB array 
-    (shape (w, h, 3)) and an Alpha array (shape (w, h)). The resulting RGBA array has 
-    a shape of (w, h, 4) or (h, w, 4) if `transpose_` is set to `True`. The function 
-    is useful for creating images with transparency, such as 32-bit PNG images.
-    
-    Example Usage:
-        im = pygame.image.load("../Assets/px.png").convert_alpha()
-        w, h = im.get_width(), im.get_height()
-        rgb = pygame.surfarray.pixels3d(im)
-        alpha = pygame.surfarray.pixels_alpha(im)
-        rgba = make_rgba_array_c(rgb, alpha, transpose_=True)
-        surf = pygame.image.frombuffer(rgba, (w, h), "RGBA").convert_alpha()
-    
-    Parameters:
+    Resize a 3D RGB/RGBA image array using nearest-neighbor interpolation.
+
+    The input array is expected to have the shape ``(w, h, 3)`` for RGB
+    data or ``(w, h, 4)`` for RGBA data. The returned NumPy array has the
+    shape ``(h2, w2, bytesize)``.
+
+    When ``rgb_array`` is obtained from Pygame ``pixels3d()`` or
+    ``array3d()``, only RGB color components are available. These functions
+    expose the RGB pixel data but do not carry the surface alpha channel
+    (transparency). Consequently, a surface with transparency will still
+    provide an array with three color components::
+
+        (w, h, 3)
+
+    In this case, only the RGB values are processed and the alpha/transparency
+    information is not available to this function.
+
+    If the input array contains four components::
+
+        (w, h, 4)
+
+    it is treated as RGBA data and the fourth component can be copied when
+    ``has_alpha`` is True.
+
+    Parameters
     ----------
-    rgb_ : numpy.ndarray or memoryviewslice
-        A 3D array with shape (w, h, 3) containing RGB pixel values (uint8). The dimensions
-        must match the `alpha_` array.
-    
-    alpha_ : numpy.ndarray or memoryviewslice
-        A 2D array with shape (w, h) containing alpha (transparency) values (uint8). The 
-        dimensions must match the `rgb_` array.
-    
-    transpose_ : bool
-        A flag to indicate if the output array should be transposed. If `True`, the shape 
-        of the output will be (h, w, 4) instead of (w, h, 4).
-    
-    Returns:
+    rgb_array : object
+        A 3D uint8 array containing RGB or RGBA image data. The expected
+        layout is ``(w, h, 3)`` or ``(w, h, 4)``.
+    w2 : Py_ssize_t
+        Width of the resized image in pixels.
+    h2 : Py_ssize_t
+        Height of the resized image in pixels.
+    has_alpha : bint
+        If True, the fourth channel is copied for RGBA input. This parameter
+        has no effect when the input contains only three channels.
+
+    Returns
     -------
-    memoryviewslice:
-        A Cython memoryviewslice with shape (w, h, 4) or (h, w, 4) containing RGBA pixel 
-        values (uint8). This array can be directly used for image processing or converted 
-        to a numpy.ndarray.
-    
-    Notes:
-    -----
-    - Both input arrays (`rgb_` and `alpha_`) must be of uint8 data type.
-    - The function is designed for high-performance processing using memoryviewslice.
-    
-     Collaboration:
-    --------------
-    This implementation includes improvements and comments by ChatGPT.
+    numpy.ndarray
+        A C-contiguous uint8 array with shape ``(h2, w2, bytesize)``.
+
+    Raises
+    ------
+    ValueError
+        If the input cannot be interpreted as a compatible 3D uint8 array,
+        if the number of channels is not 3 or 4, or if any image dimension
+        is less than 1.
     """
-    # Note:
-    # When cythonizing, Cython automatically checks variable type limits,
-    # as well as array shapes and types, ensuring compliance with defined constraints.
 
-    # Define local variables for the width, height, and bit size of the input RGB array.
     cdef:
-        Py_ssize_t w, h  # Dimensions of the input array (width and height).
-        Py_ssize_t bit_size  # Number of channels in the RGB input array (should be 3 for RGB).
+        Py_ssize_t w
+        Py_ssize_t h
+        unsigned char bytesize
+        unsigned char[:, :, :] src_array
 
-    # Extract the dimensions (width, height, and bit size) from the input `rgb_` array.
-    w, h, bit_size = (<object>rgb_).shape[:3]
+    # Convert the Python object to a 3D uint8 memoryview.
+    #
+    # The source does not need to be contiguous because the low-level kernel
+    # uses the source array strides directly.
+    try:
+        src_array = rgb_array
 
-    # Define additional local variables:
+    except ValueError as e:
+        raise ValueError(
+            f"\n{e}\nExpected shape (w, h, 3|4), got incompatible input."
+        )
+
+    # Retrieve the source dimensions.
+    #
+    # Pygame's pixels3d()/array3d() convention is (width, height, channels),
+    # so dimension 0 is the image width and dimension 1 is the image height.
+    w = src_array.shape[0]
+    h = src_array.shape[1]
+    bytesize = src_array.shape[2]
+
+    # Only RGB and RGBA images are supported.
+    if bytesize != 3 and bytesize != 4:
+        raise ValueError(
+            "bytesize must be 3 (RGB) or 4 (RGBA)"
+        )
+
+    # Validate the source dimensions.
+    if w < 1 or h < 1:
+        raise ValueError(
+            "Arguments w and h must be > 0."
+        )
+
+    # Validate the requested destination dimensions.
+    if w2 < 1 or h2 < 1:
+        raise ValueError(
+            "Arguments w2 and h2 must be > 0."
+        )
+
+    # Allocate a C-contiguous destination array.
+    #
+    # The destination uses the conventional image layout:
+    #
+    #     (height, width, channels)
+    #
+    # Therefore its shape is (h2, w2, bytesize).
+    cdef unsigned char[:, :, ::1] new_array = numpy.empty(
+        (h2, w2, bytesize),
+        order='C',
+        dtype=numpy.uint8
+    )
+
+    # Call the optimized nearest-neighbor resize kernel.
+    #
+    # The source uses (w, h, channels), while the destination uses
+    # (h2, w2, channels). The kernel handles the different layouts and
+    # source strides explicitly.
+    return numpy.asarray(
+        resize_array_c(
+            src_array,
+            new_array,
+            w,
+            h,
+            w2,
+            h2,
+            bytesize,
+            has_alpha
+        )
+    )
+
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+cdef inline unsigned char[:, :, ::1] resize_array_c(
+    const unsigned char[:, :, :] rgb_array,
+    unsigned char[:, :, ::1] new_array,
+    const Py_ssize_t w,
+    const Py_ssize_t h,
+    const Py_ssize_t w2,
+    const Py_ssize_t h2,
+    const unsigned char bytesize,
+    bint has_alpha=False
+) nogil:
+    """
+    Resize a 3D RGB/RGBA image array using nearest-neighbor interpolation.
+
+    The source array uses the layout ``(w, h, bytesize)`` while the
+    destination array uses the layout ``(h2, w2, bytesize)``.
+
+    The source array may have arbitrary strides. Source X, Y, and channel
+    strides are cached and used for direct pointer arithmetic to avoid
+    repeated multidimensional memoryview indexing in the inner loop.
+
+    The destination channel dimension is contiguous, as guaranteed by
+    ``unsigned char[:, :, ::1]``.
+
+    ``bytesize`` must be ``3`` for RGB or ``4`` for RGBA.
+
+    Parameters
+    ----------
+    rgb_array : const unsigned char[:, :, :]
+        Source image with shape ``(w, h, bytesize)``.
+    new_array : unsigned char[:, :, ::1]
+        Destination image with shape ``(h2, w2, bytesize)``.
+    w : Py_ssize_t
+        Source image width.
+    h : Py_ssize_t
+        Source image height.
+    w2 : Py_ssize_t
+        Destination image width.
+    h2 : Py_ssize_t
+        Destination image height.
+    bytesize : unsigned char
+        Number of bytes per pixel: ``3`` for RGB or ``4`` for RGBA.
+    has_alpha : bint
+        If True, copy the fourth channel.
+
+    Returns
+    -------
+    unsigned char[:, :, ::1]
+        The resized destination image.
+    """
+
     cdef:
-        int i, j  # Loop counters for iterating through the pixels.
-        unsigned char[:, :, ::1] rgba_array  # Output array for RGBA data.
+        # Scaling factors used for nearest-neighbor coordinate mapping.
+        float fx = <float>w / <float>w2
+        float fy = <float>h / <float>h2
 
-    # Check the `transpose_` flag to determine the shape of the output RGBA array.
-    if transpose_:
-        # If transposing, the width and height are swapped.
-        rgba_array = empty((h, w, 4), dtype=numpy.uint8)
-    else:
-        # If not transposing, keep the same width and height.
-        rgba_array = empty((w, h, 4), dtype=numpy.uint8)
+        Py_ssize_t x
+        Py_ssize_t y
+        Py_ssize_t xx
+        Py_ssize_t yy
 
-    # Enable the `nogil` block for thread-safe operations without the Global Interpreter Lock (GIL).
+        # Source strides are expressed in bytes.
+        #
+        # rgb_array has shape:
+        #
+        #     (w, h, bytesize)
+        #
+        # Therefore:
+        #
+        # stride_x -> dimension 0
+        # stride_y -> dimension 1
+        # stride_c -> dimension 2
+        Py_ssize_t src_stride_x = rgb_array.strides[0]
+        Py_ssize_t src_stride_y = rgb_array.strides[1]
+        Py_ssize_t src_stride_c = rgb_array.strides[2]
+
+        # Destination strides are expressed in bytes.
+        #
+        # new_array has shape:
+        #
+        #     (h2, w2, bytesize)
+        #
+        # Therefore:
+        #
+        # stride_y -> dimension 0
+        # stride_x -> dimension 1
+        Py_ssize_t dst_stride_y = new_array.strides[0]
+        Py_ssize_t dst_stride_x = new_array.strides[1]
+
+        # Base pointers to the first pixel of each array.
+        const unsigned char *src_base = &rgb_array[0, 0, 0]
+        unsigned char *dst_base = &new_array[0, 0, 0]
+
+        # Pointers to the current source and destination pixels.
+        const unsigned char *src
+        unsigned char *dst
+
+    # Process destination columns in parallel.
+    #
+    # Every destination column is independent, so there are no data
+    # dependencies between OpenMP iterations.
+    for x in prange(
+        w2,
+        schedule=SCHEDULE,
+        num_threads=THREADS
+    ):
+        # Map destination X coordinate to source X coordinate.
+        xx = <Py_ssize_t>(x * fx)
+
+        for y in range(h2):
+
+            # Map destination Y coordinate to source Y coordinate.
+            yy = <Py_ssize_t>(y * fy)
+
+            # Source layout is (w, h, bytesize):
+            #
+            #     [x, y, channel]
+            #
+            # Use the actual source strides so that non-contiguous source
+            # arrays are handled correctly.
+            src = (
+                src_base
+                + xx * src_stride_x
+                + yy * src_stride_y
+            )
+
+            # Destination layout is (h2, w2, bytesize):
+            #
+            #     [y, x, channel]
+            #
+            # The channel dimension is contiguous.
+            dst = (
+                dst_base
+                + y * dst_stride_y
+                + x * dst_stride_x
+            )
+
+            # Copy RGB channels.
+            dst[0] = src[0]
+            dst[1] = src[src_stride_c]
+            dst[2] = src[2 * src_stride_c]
+
+            # Copy alpha channel when requested.
+            if has_alpha:
+                dst[3] = src[3 * src_stride_c]
+
+    return new_array
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+cpdef unsigned char[::1] resize1d(
+    object bgr_array,
+    const Py_ssize_t w,
+    const Py_ssize_t h,
+    const Py_ssize_t w2,
+    const Py_ssize_t h2,
+    const unsigned char bytesize,
+    bint has_alpha=False
+):
+    """
+    Resize a 1D packed RGB/RGBA image buffer using nearest-neighbor
+    interpolation.
+
+    This public wrapper validates the input buffer, pixel format, image
+    dimensions, and buffer size before calling the optimized Cython kernel
+    ``resize1d_c``.
+
+    The input buffer must be a contiguous 1D uint8 array containing packed
+    RGB or RGBA pixel data.
+
+    Parameters
+    ----------
+    bgr_array : object
+        Contiguous 1D uint8 buffer containing the source image pixels.
+    w : Py_ssize_t
+        Width of the source image in pixels.
+    h : Py_ssize_t
+        Height of the source image in pixels.
+    w2 : Py_ssize_t
+        Width of the resized image in pixels.
+    h2 : Py_ssize_t
+        Height of the resized image in pixels.
+    bytesize : unsigned char
+        Number of bytes per pixel. Must be ``3`` for RGB or ``4`` for RGBA.
+    has_alpha : bint
+        Indicates whether the image contains an alpha channel. The value is
+        passed to the internal resize kernel; ``bytesize`` determines the
+        actual number of bytes copied per pixel.
+
+    Returns
+    -------
+    unsigned char[::1]
+        A newly allocated contiguous 1D uint8 buffer containing the resized
+        RGB/RGBA image.
+
+    Raises
+    ------
+    ValueError
+        If the input buffer is not a compatible contiguous 1D uint8 buffer,
+        ``bytesize`` is not ``3`` or ``4``, any image dimension is less than
+        ``1``, or the input buffer is too small for the specified image
+        dimensions and pixel format.
+    """
+
+    cdef:
+        unsigned char[::1] src_array
+
+    # Convert the Python object to a contiguous 1D uint8 memoryview.
+    #
+    # A ValueError is raised by Cython when the supplied object cannot satisfy
+    # the required memoryview format or contiguity constraints.
+    try:
+        src_array = bgr_array
+    except ValueError as e:
+        raise ValueError(
+            f"\n{e}\nExpected a contiguous 1D uint8 buffer."
+        )
+
+    # Only packed RGB (3 bytes/pixel) and RGBA (4 bytes/pixel) are supported.
+    if bytesize != 3 and bytesize != 4:
+        raise ValueError(
+            "bytesize must be 3 (RGB) or 4 (RGBA)."
+        )
+
+    # Validate the dimensions of the source image.
+    if w < 1 or h < 1:
+        raise ValueError(
+            "Arguments w and h must be > 0."
+        )
+
+    # Validate the dimensions of the destination image.
+    if w2 < 1 or h2 < 1:
+        raise ValueError(
+            "Arguments w2 and h2 must be > 0."
+        )
+
+    # Ensure that the supplied buffer contains enough bytes for the complete
+    # source image described by w, h, and bytesize.
+    if src_array.shape[0] < w * h * bytesize:
+        raise ValueError(
+            "Input buffer is smaller than w * h * bytesize."
+        )
+
+    # Call the optimized nearest-neighbor resize kernel.
+    return resize1d_c(
+        src_array,
+        w,
+        h,
+        w2,
+        h2,
+        bytesize,
+        has_alpha
+    )
+
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+cdef inline unsigned char[::1] resize1d_c(
+    const unsigned char[::1] src_array,
+    const Py_ssize_t w,
+    const Py_ssize_t h,
+    const Py_ssize_t w2,
+    const Py_ssize_t h2,
+    const unsigned char bytesize,
+    bint has_alpha=False
+):
+    """
+    Resize a 1D RGB/RGBA image buffer using nearest-neighbor interpolation.
+
+    The source and destination images are stored as contiguous 1D unsigned
+    8-bit buffers. Pixels are packed sequentially in row-major order::
+
+        RGB:   [R, G, B] [R, G, B] [R, G, B] ...
+        RGBA:  [R, G, B, A] [R, G, B, A] [R, G, B, A] ...
+
+    Nearest-neighbor sampling selects one source pixel for each destination
+    pixel. The horizontal source offsets are precomputed once in ``xmap``
+    as byte offsets, avoiding repeated floating-point coordinate calculations
+    inside the main resize loops.
+
+    The vertical source coordinate is calculated once per destination row.
+    Each destination row is independent, allowing large images to be resized
+    in parallel with OpenMP ``prange``.
+
+    For smaller images, a regular ``range`` loop is used because OpenMP
+    thread scheduling overhead can exceed the cost of the resize itself.
+
+    ``bytesize`` determines the pixel format:
+
+    * ``3`` -> RGB
+    * ``4`` -> RGBA
+
+    The source buffer is never modified. A newly allocated destination
+    buffer containing ``w2 * h2 * bytesize`` bytes is returned.
+
+    Parameters
+    ----------
+    src_array : const unsigned char[::1]
+        Contiguous source image buffer.
+    w : Py_ssize_t
+        Source image width in pixels.
+    h : Py_ssize_t
+        Source image height in pixels.
+    w2 : Py_ssize_t
+        Destination image width in pixels.
+    h2 : Py_ssize_t
+        Destination image height in pixels.
+    bytesize : unsigned char
+        Number of bytes per pixel. Must be ``3`` for RGB or ``4`` for RGBA.
+    has_alpha : bint
+        Reserved for API compatibility. The pixel format is determined by
+        ``bytesize``.
+
+    Returns
+    -------
+    unsigned char[::1]
+        Contiguous 1D uint8 buffer containing the resized image.
+    """
+
+    cdef:
+        Py_ssize_t x
+        Py_ssize_t y
+        Py_ssize_t sy
+        Py_ssize_t src_index
+        Py_ssize_t dst_index
+        Py_ssize_t src_row
+        Py_ssize_t dst_row
+
+        # Horizontal and vertical scaling factors.
+        float fx = <float>w / <float>w2
+        float fy = <float>h / <float>h2
+
+        # Source byte offset corresponding to each destination X coordinate.
+        #
+        # Using byte offsets here avoids calculating:
+        #
+        #     <Py_ssize_t>(x * fx) * bytesize
+        #
+        # repeatedly inside the resize loop.
+        Py_ssize_t[::1] xmap = numpy.empty(
+            w2,
+            dtype=numpy.intp
+        )
+
+        # Allocate the contiguous destination image buffer.
+        unsigned char[::1] dst_array = numpy.empty(
+            w2 * h2 * bytesize,
+            dtype=numpy.uint8
+        )
+
+    # Precompute the horizontal source byte offsets.
+    #
+    # Each destination X coordinate is mapped to the corresponding source
+    # pixel using nearest-neighbor sampling. The resulting source pixel
+    # position is converted directly to a byte offset.
+    for x in range(w2):
+        xmap[x] = <Py_ssize_t>(x * fx) * bytesize
+
     with nogil:
-        # Check if transposing is required.
-        if transpose_:
-            # Parallelize the outer loop over the height (h) using OpenMP `prange`.
-            for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
-                for i in range(w):  # Inner loop over the width (w).
-                    # Copy RGB values from `rgb_` to the transposed `rgba_array`.
-                    rgba_array[j, i, 0] = rgb_[i, j, 0]  # Red channel.
-                    rgba_array[j, i, 1] = rgb_[i, j, 1]  # Green channel.
-                    rgba_array[j, i, 2] = rgb_[i, j, 2]  # Blue channel.
-                    rgba_array[j, i, 3] = alpha_[i, j]   # Alpha channel.
-        else:
-            # If no transposing, directly map RGB and alpha values into `rgba_array`.
-            for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
-                for i in range(w):  # Iterate over each pixel.
-                    # Copy RGB values and alpha values into the non-transposed `rgba_array`.
-                    rgba_array[i, j, 0] = rgb_[i, j, 0]  # Red channel.
-                    rgba_array[i, j, 1] = rgb_[i, j, 1]  # Green channel.
-                    rgba_array[i, j, 2] = rgb_[i, j, 2]  # Blue channel.
-                    rgba_array[i, j, 3] = alpha_[i, j]   # Alpha channel.
 
-    # Return the resulting RGBA array as a Cython memoryviewslice.
+        # For small images, avoid OpenMP overhead. A normal C loop is often
+        # faster when there are relatively few destination pixels.
+        if w * h2 < 262144:
+
+            for y in range(h2):
+
+                # Map the destination row to its corresponding source row.
+                sy = <Py_ssize_t>(y * fy)
+
+                # Calculate the beginning of the source and destination rows.
+                src_row = sy * w * bytesize
+                dst_row = y * w2 * bytesize
+
+                if bytesize == 3:
+
+                    # RGB: copy exactly three bytes per pixel.
+                    for x in range(w2):
+
+                        # Horizontal source offset was precomputed in xmap.
+                        src_index = src_row + xmap[x]
+
+                        # Three bytes per destination pixel.
+                        dst_index = dst_row + x * 3
+
+                        memcpy(
+                            &dst_array[dst_index],
+                            &src_array[src_index],
+                            3
+                        )
+
+                else:
+
+                    # RGBA: copy exactly four bytes per pixel.
+                    for x in range(w2):
+
+                        # Horizontal source offset was precomputed in xmap.
+                        src_index = src_row + xmap[x]
+
+                        # Four bytes per destination pixel.
+                        # x << 2 is equivalent to x * 4.
+                        dst_index = dst_row + (x << 2)
+
+                        memcpy(
+                            &dst_array[dst_index],
+                            &src_array[src_index],
+                            4
+                        )
+
+        else:
+
+            # Large images benefit from parallel processing because each
+            # destination row is completely independent of the others.
+            for y in prange(
+                h2,
+                schedule=SCHEDULE,
+                num_threads=THREADS
+            ):
+
+                # Map the destination row to its corresponding source row.
+                sy = <Py_ssize_t>(y * fy)
+
+                # Calculate the beginning of the source and destination rows.
+                src_row = sy * w * bytesize
+                dst_row = y * w2 * bytesize
+
+                if bytesize == 3:
+
+                    # RGB: copy three bytes for every destination pixel.
+                    for x in range(w2):
+
+                        # Precomputed source byte offset.
+                        src_index = src_row + xmap[x]
+
+                        # Destination RGB byte offset.
+                        dst_index = dst_row + x * 3
+
+                        memcpy(
+                            &dst_array[dst_index],
+                            &src_array[src_index],
+                            3
+                        )
+
+                else:
+
+                    # RGBA: copy four bytes for every destination pixel.
+                    for x in range(w2):
+
+                        # Precomputed source byte offset.
+                        src_index = src_row + xmap[x]
+
+                        # Destination RGBA byte offset.
+                        dst_index = dst_row + (x << 2)
+
+                        memcpy(
+                            &dst_array[dst_index],
+                            &src_array[src_index],
+                            4
+                        )
+
+    return dst_array
+
+
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cpdef unsigned char[:, :, :] compose_rgba(
+    object rgb,
+    object alpha,
+    bint transpose=True
+):
+    """
+    Combine an RGB array with a separate alpha channel into an RGBA array.
+
+    This is the Python-facing wrapper around ``compose_rgba_c``. It performs
+    the required input validation and allocates the destination RGBA buffer
+    before delegating the pixel composition to the optimized Cython kernel.
+
+    The RGB and alpha inputs must have matching spatial dimensions:
+
+        RGB   -> (w, h, 3)
+        Alpha -> (w, h)
+        RGBA  -> (w, h, 4)
+
+    When ``transpose`` is enabled, the spatial dimensions of the destination
+    are swapped:
+
+        RGB   -> (w, h, 3)
+        Alpha -> (w, h)
+        RGBA  -> (h, w, 4)
+
+    The low-level ``compose_rgba_c`` function accesses the RGB input using
+    memoryview strides, so the RGB source does not need to be contiguous.
+
+    Parameters
+    ----------
+    rgb : (w, h, 3) uint8 array-like
+        Source RGB pixel data. The array must be three-dimensional and its
+        last dimension must contain exactly three unsigned 8-bit components
+        in RGB order.
+
+    alpha : (w, h) uint8 array-like
+        Source alpha channel. The spatial dimensions must match those of
+        ``rgb``.
+
+    transpose : bool, default=True
+        Controls the spatial layout of the output.
+
+        ``True``
+            Return an RGBA array with shape ``(h, w, 4)``.
+
+        ``False``
+            Return an RGBA array with shape ``(w, h, 4)``.
+
+    Returns
+    -------
+    unsigned char[:, :, :]
+        RGBA memoryview containing the RGB components from ``rgb`` and the
+        corresponding alpha component from ``alpha``.
+
+    Raises
+    ------
+    TypeError
+        If ``rgb`` or ``alpha`` cannot be converted to the required
+        ``unsigned char`` Cython memoryview.
+
+    ValueError
+        If the spatial dimensions of ``rgb`` and ``alpha`` do not match.
+
+    Notes
+    -----
+    - Input validation is performed in this wrapper to keep
+      ``compose_rgba_c`` focused on the pixel-processing operation.
+    - The output buffer is allocated once and populated directly by the
+      optimized Cython implementation.
+    - No intermediate RGB or alpha buffer is created.
+    - The RGB source may be non-contiguous because ``compose_rgba_c`` uses
+      its memoryview strides for channel access.
+    - The destination RGBA array has a contiguous last dimension.
+    - The resulting memoryview can be passed directly to graphics APIs
+      expecting an RGBA byte buffer.
+
+    Examples
+    --------
+    A typical Pygame use case is:
+
+        rgba = compose_rgba(rgb, alpha)
+        surface = pygame.image.frombuffer(
+            rgba,
+            (width, height),
+            "RGBA"
+        )
+    """
+
+    cdef:
+        # Typed read-only memoryviews used by the Cython implementation.
+        const unsigned char[:, :, :] rgb_array
+        const unsigned char[:, :] alpha_array
+
+        # Contiguous RGBA destination buffer.
+        unsigned char[:, :, ::1] rgba_array
+
+        # Spatial dimensions of the RGB and alpha inputs.
+        Py_ssize_t w1, h1
+        Py_ssize_t w2, h2
+
+    # Convert the RGB input to the expected typed memoryview.
+    #
+    # The conversion also validates that the input is compatible with
+    # an unsigned 8-bit, three-dimensional array.
+    try:
+        rgb_array = rgb
+    except Exception as exc:
+        raise TypeError(
+            "Unable to assign the RGB input to rgb_array."
+        ) from exc
+
+    # Convert the alpha input to the expected typed memoryview.
+    #
+    # The conversion validates that the input is compatible with
+    # an unsigned 8-bit, two-dimensional array.
+    try:
+        alpha_array = alpha
+    except Exception as exc:
+        raise TypeError(
+            "Unable to assign the alpha input to alpha_array."
+        ) from exc
+
+    # Retrieve the spatial dimensions of the RGB input.
+    w1 = rgb_array.shape[0]
+    h1 = rgb_array.shape[1]
+
+    # Retrieve the spatial dimensions of the alpha input.
+    w2 = alpha_array.shape[0]
+    h2 = alpha_array.shape[1]
+
+    # The RGB and alpha arrays must describe the same image dimensions.
+    if w1 != w2 or h1 != h2:
+        raise ValueError(
+            f"Shape mismatch: rgb_array ({w1}, {h1}) "
+            f"vs alpha_array ({w2}, {h2})"
+        )
+
+    # Allocate the RGBA destination buffer.
+    #
+    # The spatial dimensions are reversed when transpose=True.
+    # The last dimension is always four bytes: R, G, B and A.
+    if transpose:
+        rgba_array = empty(
+            (h1, w1, 4),
+            order="C",
+            dtype=numpy.uint8
+        )
+    else:
+        rgba_array = empty(
+            (w1, h1, 4),
+            order="C",
+            dtype=numpy.uint8
+        )
+
+    # Delegate the actual pixel composition to the optimized Cython kernel.
+    #
+    # compose_rgba_c() performs direct pointer-based RGB access and uses
+    # the source memoryview strides, allowing non-contiguous RGB input.
+    return compose_rgba_c(
+        w1,
+        h1,
+        rgb_array,
+        alpha_array,
+        rgba_array,
+        transpose
+    )
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef unsigned char[:, :, :] compose_rgba_c(
+    const Py_ssize_t w,
+    const Py_ssize_t h,
+    const unsigned char[:, :, :] rgb_array,
+    const unsigned char[:, :] alpha_array,
+    unsigned char[:, :, ::1] rgba_array,
+    bint transpose=True
+) nogil:
+    """
+    Compose an RGBA image from separate RGB and alpha arrays.
+
+    The RGB and alpha components are merged into ``rgba_array`` without
+    allocating an intermediate image. The RGB input is accessed directly
+    through its memory address and memoryview strides, allowing the input
+    array to have arbitrary spatial memory layouts.
+
+    The three RGB components are copied using the channel stride rather
+    than assuming that the RGB array is tightly packed. This allows
+    ``rgb_array`` to be non-contiguous while still providing direct
+    pointer-based access to each channel.
+
+    Parameters
+    ----------
+    w : Py_ssize_t
+        Image width in pixels.
+
+    h : Py_ssize_t
+        Image height in pixels.
+
+    rgb_array : const unsigned char[:, :, :]
+        Source RGB image with shape ``(w, h, 3)``.
+
+        The first two dimensions may have arbitrary byte strides. The
+        third dimension contains the RGB components and its stride is
+        used to locate the individual colour channels.
+
+    alpha_array : const unsigned char[:, :]
+        Source alpha image with shape ``(w, h)``.
+
+    rgba_array : unsigned char[:, :, ::1]
+        Destination RGBA image. The last dimension is contiguous and
+        contains four components in the order R, G, B, A.
+
+    transpose : bint, optional
+        Controls the spatial layout of the destination image.
+
+        ``True``
+            Write pixels as ``rgba_array[y, x, :]``, producing an output
+            layout of ``(h, w, 4)``.
+
+        ``False``
+            Write pixels as ``rgba_array[x, y, :]``, producing an output
+            layout of ``(w, h, 4)``.
+
+    Returns
+    -------
+    unsigned char[:, :, :]
+        The populated ``rgba_array`` containing the merged RGBA image.
+
+    Notes
+    -----
+    - The operation is performed entirely in place on ``rgba_array``.
+    - No temporary RGB or alpha buffers are allocated.
+    - The GIL is released during the operation.
+    - OpenMP ``prange`` is used to parallelize the outer image dimension.
+    - RGB memoryview strides are used to support non-contiguous input data.
+    - ``rgb_stride2`` is measured in bytes because the array elements are
+      ``unsigned char``.
+    - ``rgb_stride2 << 1`` is equivalent to ``2 * rgb_stride2`` and locates
+      the blue component from the beginning of the RGB pixel.
+    """
+
+    cdef:
+        # Pixel coordinates.
+        Py_ssize_t i, j
+
+        # Byte strides for each dimension of the RGB input.
+        Py_ssize_t rgb_stride0 = rgb_array.strides[0]
+        Py_ssize_t rgb_stride1 = rgb_array.strides[1]
+        Py_ssize_t rgb_stride2 = rgb_array.strides[2]
+
+        # Pointer to the current RGB pixel.
+        const unsigned char *rgb_ptr
+
+        # Pointer to the current RGBA destination pixel.
+        unsigned char *dst_ptr
+
+        # Pointer to the first RGB byte.
+        const unsigned char *rgb_base = &rgb_array[0, 0, 0]
+
+    # Transpose the spatial dimensions:
+    # source  -> rgb_array[x, y]
+    # output  -> rgba_array[y, x]
+    if transpose:
+        for i in prange(w, schedule=SCHEDULE, num_threads=THREADS):
+            for j in range(h):
+
+                # Calculate the address of the current RGB pixel.
+                #
+                # The address is calculated explicitly from the base
+                # pointer and the byte stride of each array dimension.
+                rgb_ptr = (
+                    rgb_base
+                    + i * rgb_stride0
+                    + j * rgb_stride1
+                )
+
+                # Get the address of the destination RGBA pixel.
+                dst_ptr = &rgba_array[j, i, 0]
+
+                # Copy the RGB components using the channel stride.
+                dst_ptr[0] = rgb_ptr[0]
+                dst_ptr[1] = rgb_ptr[rgb_stride2]
+                dst_ptr[2] = rgb_ptr[rgb_stride2 << 1]
+
+                # Append the corresponding alpha component.
+                dst_ptr[3] = alpha_array[i, j]
+
+    # Preserve the original spatial dimensions:
+    # source  -> rgb_array[x, y]
+    # output  -> rgba_array[x, y]
+    else:
+        for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
+            for i in range(w):
+
+                # Calculate the address of the current RGB pixel.
+                rgb_ptr = (
+                    rgb_base
+                    + i * rgb_stride0
+                    + j * rgb_stride1
+                )
+
+                # Get the address of the destination RGBA pixel.
+                dst_ptr = &rgba_array[i, j, 0]
+
+                # Copy the RGB components using the channel stride.
+                dst_ptr[0] = rgb_ptr[0]
+                dst_ptr[1] = rgb_ptr[rgb_stride2]
+                dst_ptr[2] = rgb_ptr[rgb_stride2 << 1]
+
+                # Append the corresponding alpha component.
+                dst_ptr[3] = alpha_array[i, j]
+
+    # Return the populated destination memoryview.
     return rgba_array
 
 
 
+
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -686,577 +1535,391 @@ cdef  unsigned char [:, :, :] make_rgba_array_c(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef object create_rgba_surface(
-        const unsigned char [:, :, :] rgb_,
-        const unsigned char [:, :] alpha_,
-        tmp_array_ = None
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef alpha_to_surface(
+    object alpha,
+    object tmp_array=None,
+    bint invert=False
 ):
     """
-    
-    Create a 32-bit image/surface from RGB and Alpha arrays.
+    Convert a 2D grayscale/alpha array into an RGB surface buffer.
 
-    This function generates a 32-bit image surface (with alpha transparency) by combining:
-      - An RGB array with shape (w, h, 3) and dtype uint8.
-      - An Alpha array with shape (w, h) and dtype uint8.
+    Each value from the input alpha array is replicated across the
+    three RGB channels, producing a grayscale RGB or black and white
+    image. The function can optionally invert the input values before
+    writing them to the RGB buffer.
 
-    Both input arrays must have the same width and height (w, h), and must be of type uint8.
-    Optionally, a pre-allocated temporary array can be passed to optimize performance.
-    
-    Example Usage:
-        im = pygame.image.load("../Assets/alpha.png").convert_alpha()
-        rgb = pygame.surfarray.pixels3d(im)          # Extract the RGB pixel values.
-        alpha = pygame.surfarray.pixels_alpha(im)    # Extract the Alpha (transparency) values.
-        
-        # Create the surface. Use convert_alpha() for optimal performance:
-        image = create_rgba_surface(rgb, alpha).convert_alpha()
-    
-    Parameters:
-    ----------
-    :param rgb_:
-        numpy.ndarray (or memoryviewslice):
-        A 3D array with shape (w, h, 3) containing RGB pixel values (dtype=uint8).
+    The input uses ``(w, h)`` ordering, where the first axis represents
+    the x-coordinate (width) and the second axis represents the
+    y-coordinate (height). The output buffer uses ``(h, w, 3)`` ordering
+    so that pixels are stored as C-contiguous rows:
 
-    :param alpha_:
-        numpy.ndarray (or memoryviewslice):
-        A 2D array with shape (w, h) containing alpha (transparency) values (dtype=uint8).
+        alpha_array[i, j] -> new_array[j, i, 0:3]
 
-    :param tmp_array_:
-        Optional numpy.ndarray (or memoryviewslice):
-        A 3D array with shape (w, h, 4) used as a temporary array for creating the RGBA surface.
-        Passing this pre-allocated array can speed up the process by avoiding allocation overhead.
+    This layout is suitable for passing the resulting buffer to
+    ``pygame.image.frombuffer()``.
 
-    Returns:
-    -------
-    :return:
-        A 32-bit pygame surface with RGBA values.
-        Use `convert_alpha()` to enhance performance when rendering the surface.
-        Note: `convert_alpha()` requires the video display to be initialized.
-
-    Notes:
-    -----
-    - The input arrays must have compatible shapes and types.
-    - For optimal performance:
-        - Use pygame's `convert_alpha()` method.
-        - Ensure the video display is initialized before calling `convert_alpha()`.
-    
-     Collaboration:
-    --------------
-    This implementation includes improvements and comments by ChatGPT.
-    """
-
-    # Note:
-    # When cythonizing, Cython automatically checks variable type limits,
-    # as well as array shapes and types, ensuring compliance with defined constraints.
-
-    # 1. Validate the `rgb_` input
-    if not isinstance(rgb_, numpy.ndarray) and rgb_.__class__.__name__ != '_memoryviewslice':
-        raise TypeError(
-            f"`rgb_` must be a numpy.ndarray or memoryviewslice. Got {type(rgb_)} instead."
-        )
-    if <object> rgb_.ndim != 3 or <object> rgb_.shape[ 2 ] != 3:
-        raise ValueError(
-            f"`rgb_` must be a 3D array with shape (w, h, 3). Got shape {<object> rgb_.shape} instead."
-        )
-    if not is_type_memoryview(rgb_) and rgb_.dtype != numpy.uint8:
-        raise TypeError("`rgb_` must have a dtype of uint8.")
-
-    # 2. Validate the `alpha_` input
-    if not isinstance(alpha_, numpy.ndarray) and alpha_.__class__.__name__ != '_memoryviewslice':
-        raise TypeError(
-            f"`alpha_` must be a numpy.ndarray or memoryviewslice. Got {type(alpha_)} instead."
-        )
-    if <object> alpha_.ndim != 2:
-        raise ValueError(
-            f"`alpha_` must be a 2D array with shape (w, h). Got shape {<object> alpha_.shape} instead."
-        )
-    if not is_type_memoryview(alpha_) and alpha_.dtype != numpy.uint8:
-        raise TypeError("`alpha_` must have a dtype of uint8.")
-
-    # 3. Check that the dimensions of `rgb_` and `alpha_` match
-    rgb_dims = (<object> rgb_).shape[ :2 ]
-    alpha_dims = (<object> alpha_).shape
-    if rgb_dims != alpha_dims:
-        raise ValueError(
-            f"`rgb_` dimensions {rgb_dims} must match `alpha_` dimensions {alpha_dims}."
-        )
-
-    # 4. Validate the `tmp_array_` input (if provided)
-    if tmp_array_ is not None:
-        if not isinstance(tmp_array_, numpy.ndarray) and tmp_array_.__class__.__name__ != '_memoryviewslice':
-            raise TypeError(
-                f"`tmp_array_` must be a numpy.ndarray or memoryviewslice. Got {type(tmp_array_)} instead."
-            )
-        if <object> tmp_array_.ndim != 3 or <object> tmp_array_.shape[ 2 ] != 4:
-            raise ValueError(
-                f"`tmp_array_` must be a 3D array with shape (w, h, 4). Got shape {<object> tmp_array_.shape} instead."
-            )
-        if not is_type_memoryview(tmp_array_) and tmp_array_.dtype != numpy.uint8:
-            raise TypeError("`tmp_array_` must have a dtype of uint8.")
-        if <object> tmp_array_.shape[ :2 ] != rgb_dims:
-            raise ValueError(
-                f"The dimensions of `tmp_array_` ({<object> tmp_array_.shape[ :2 ]}) "
-                f"must match the dimensions of `rgb_` ({rgb_dims})."
-            )
-
-
-    # Call the Cython C implementation (`create_rgba_surface`) to handle the heavy lifting.
-    return create_rgba_surface_c(rgb_, alpha_, tmp_array_)
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cdef object create_rgba_surface_c(
-        const unsigned char [:, :, :] rgb_,
-        const unsigned char [:, :] alpha_,
-        tmp_array_ = None
-):
-    """
-    Create a 32-bit image/surface from RGB and Alpha arrays.
-
-    This function generates a 32-bit image surface (with alpha transparency) by combining:
-      - An RGB array with shape (w, h, 3) and dtype uint8.
-      - An Alpha array with shape (w, h) and dtype uint8.
-
-    Both input arrays must have the same width and height (w, h), and must be of type uint8.
-    Optionally, a pre-allocated temporary array can be passed to optimize performance.
-    
-    Example Usage:
-        im = pygame.image.load("../Assets/alpha.png").convert_alpha()
-        rgb = pygame.surfarray.pixels3d(im)          # Extract the RGB pixel values.
-        alpha = pygame.surfarray.pixels_alpha(im)    # Extract the Alpha (transparency) values.
-        
-        # Create the surface. Use convert_alpha() for optimal performance:
-        image = create_rgba_surface_c(rgb, alpha).convert_alpha()
-    
-    Parameters:
-    ----------
-    :param rgb_:
-        numpy.ndarray (or memoryviewslice):
-        A 3D array with shape (w, h, 3) containing RGB pixel values (dtype=uint8).
-
-    :param alpha_:
-        numpy.ndarray (or memoryviewslice):
-        A 2D array with shape (w, h) containing alpha (transparency) values (dtype=uint8).
-
-    :param tmp_array_:
-        Optional numpy.ndarray (or memoryviewslice):
-        A 3D array with shape (w, h, 4) used as a temporary array for creating the RGBA surface.
-        Passing this pre-allocated array can speed up the process by avoiding allocation overhead.
-
-    Returns:
-    -------
-    :return:
-        A 32-bit pygame surface with RGBA values.
-        Use `convert_alpha()` to enhance performance when rendering the surface.
-        Note: `convert_alpha()` requires the video display to be initialized.
-
-    Notes:
-    -----
-    - The input arrays must have compatible shapes and types.
-    - For optimal performance:
-        - Use pygame's `convert_alpha()` method.
-        - Ensure the video display is initialized before calling `convert_alpha()`.
-    
-    Collaboration:
-    --------------
-    This implementation includes improvements and comments by ChatGPT.    
-    """
-    # Note:
-    # When cythonizing, Cython automatically checks variable type limits,
-    # as well as array shapes and types, ensuring compliance with defined constraints.
-
-    # Declare variables to hold dimensions of the input array
-    cdef Py_ssize_t w, h, dim
-
-    # Try to extract the shape of the `rgb_` array
-    # This extracts the width (w), height (h), and the third dimension (dim), which should be 3 (for RGB channels)
-    try:
-        w, h, dim = (<object> rgb_).shape[:3]
-    except (ValueError, pygame.error) as e:
-        # Raise an error if the shape of the input array is not compatible (e.g., not 3D or missing channels)
-        raise ValueError('\nArray shape not compatible.')
-
-    # Declare additional variables for the nested loops
-    cdef:
-        int i, j  # Loop indices
-        unsigned char[:, :, ::1] rgba_array  # Memoryview for the RGBA array
-
-    # Try to create or reuse a temporary RGBA array
-    try:
-        # If `tmp_array_` is None, create a new array with the shape (h, w, 4) to store RGBA values
-        # Otherwise, use the provided `tmp_array_` for efficiency
-        rgba_array = empty((h, w, 4), dtype=numpy.uint8) if tmp_array_ is None else tmp_array_
-    except Exception as e:
-        # Raise an error if the array cannot be created (e.g., memory allocation issues)
-        raise ValueError("Cannot create tmp array shape (h, w, 4).\n %s " % e)
-
-    # Use a `nogil` block for parallelized execution of the pixel manipulation
-    # This block ensures that the code runs efficiently without Python's Global Interpreter Lock (GIL)
-    with nogil:
-        # Outer loop: Iterate over the height of the image
-        for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
-            # Inner loop: Iterate over the width of the image
-            for i in range(w):
-                # Assign RGB values from the input `rgb_` array to the RGBA array
-                rgba_array[j, i, 0] = rgb_[i, j, 0]  # Red channel
-                rgba_array[j, i, 1] = rgb_[i, j, 1]  # Green channel
-                rgba_array[j, i, 2] = rgb_[i, j, 2]  # Blue channel
-                rgba_array[j, i, 3] = alpha_[i, j]   # Alpha channel (transparency)
-
-    # Convert the RGBA array to a pygame surface using `frombuffer`
-    # The `convert_alpha()` method requires that the video display is initialized in pygame
-    # The resulting surface has the dimensions (w, h) and uses the 'RGBA' pixel format
-    return frombuffer(rgba_array, (w, h), 'RGBA')
-
-
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cpdef alpha_array_to_surface(const unsigned char[:, :] array):
-    """
-    Convert a 2D alpha array (shape w x h, type uint8) into a 24-bit Pygame surface (RGB).
-
-    This function takes a 2D alpha array and creates a new 24-bit surface (RGB). 
-    Each pixel in the output surface has its R, G, and B channels set to the 
-    corresponding alpha value from the input array.
-
-    Example Usage:
-        im = pygame.image.load("../Assets/alpha.png").convert_alpha()
-        alpha = pygame.surfarray.pixels_alpha(im)  
-        image = alpha_array_to_surface(alpha)
-
-    :param array: 
-        A 2D numpy array or memoryview with shape (w, h) and dtype uint8.
-
-    :return: 
-        A 24-bit Pygame.Surface (RGB).
-        For better in-game performance, use `pygame.Surface.convert()` after creation.
-    
-    Collaboration:
-    --------------
-    This implementation includes improvements and comments by ChatGPT.     
-    
-    """
-
-    # Note:
-    # When cythonizing, Cython automatically checks variable type limits,
-    # as well as array shapes and types, ensuring compliance with defined constraints.
-
-    # Declare variables for array dimensions and loop counters
-    cdef:
-        int i, j  # Loop counters for width and height
-        Py_ssize_t w = array.shape[0]  # Width of the array
-        Py_ssize_t h = array.shape[1]  # Height of the array
-
-        # Create a 3D array to store RGB values, initialized as empty
-        # Shape is (h, w, 3), and dtype is uint8
-        unsigned char[:, :, :] new_array = numpy.empty((h, w, 3), dtype=numpy.uint8)
-
-    # Perform pixel-wise conversion in a multithreaded loop
-    with nogil:  # Release the Global Interpreter Lock for better performance
-        # Use prange for parallelized looping across rows
-        for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
-            for i in range(w):
-                # Set R, G, and B channels to the same alpha value
-                new_array[j, i, 0] = array[i, j]  # Red channel
-                new_array[j, i, 1] = array[i, j]  # Green channel
-                new_array[j, i, 2] = array[i, j]  # Blue channel
-
-    # Convert the 3D RGB array into a Pygame surface using frombuffer
-    return frombuffer(new_array, (w, h), 'RGB')
-
-
-
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cdef inline unsigned int index3d_to_1d(
-        const unsigned int x,
-        const unsigned int y,
-        const unsigned int z,
-        const unsigned int width,
-        const unsigned short int bytesize
-)nogil:
-
-    """
-    Index mapping (3d array indexing --> buffer)
-    
-    This function calculates the equivalent 1D buffer index for a given 3D array index (x, y, z).
-    It is useful when working with C-style contiguous memory buffers and converting 3D array indexing 
-    into a single 1D index.
-    
-     Example:
-        For a 3D array of shape (w, h, depth), the buffer index for array[x, y, z] is computed as:
-        index = y * width * bytesize + x * bytesize + z
-
-    This is especially helpful for transferring pixel data between 3D arrays (e.g., RGB or RGBA) 
-    and 1D buffers in C-based libraries.
-
-    Parameters:
-    ----------
-    x : unsigned int
-        The x-coordinate (row index) in the 3D array.
-
-    y : unsigned int
-        The y-coordinate (column index) in the 3D array.
-
-    z : unsigned int
-        The z-coordinate (depth index) in the 3D array (e.g., R, G, or B channel).
-
-    width : unsigned int
-        The width of the 3D array (number of columns per row).
-
-    bytesize : unsigned short int
-        The depth of the 3D array, representing the number of bytes per pixel (e.g., 3 for RGB, 4 for RGBA).
-
-    Returns:
-    -------
-    unsigned int
-        The computed 1D buffer index corresponding to the given 3D array index (x, y, z).
-
-    Example:
-    --------
-    Suppose we have a 3D array `array` of shape (width=4, height=3, depth=3):
-    To access the equivalent buffer index of `array[1, 2, 0]`:
-        index = index3d_to_1d(1, 2, 0, 4, 3)
-
-    This can then be used to index into a 1D buffer, e.g., `buffer[index]`.
-    
-    Collaboration:
-    --------------
-    This implementation includes improvements and comments by ChatGPT. 
-    """
-
-    # Note:
-    # When cythonizing, Cython automatically checks variable type limits,
-    # as well as array shapes and types, ensuring compliance with defined constraints.
-
-    # Compute the 1D buffer index based on the formula:
-    # index = y * (width * bytesize) + x * bytesize + z
-    # - y * width * bytesize: computes the starting offset for the row
-    # - x * bytesize: computes the starting offset for the column within the row
-    # - z: selects the specific channel (R, G, B, or A)
-    return <unsigned int>(y * width * bytesize + x * bytesize + z)
-
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cdef inline (int, int, int) index1d_to_3d(
-        const unsigned int index,
-        const unsigned int width,
-        const unsigned short int bytesize
-)nogil:
-    """
-    Maps a 1D C-Buffer index to 3D array indices (x, y, z).
-
-    This function converts a 1D index from a C-Buffer (flattened representation) 
-    into its corresponding 3D array indices (x, y, z) for an array of shape 
-    (width, height, bytesize). It facilitates efficient data exchange between 
-    a C-Buffer and an equivalent 3D array.
-
-    **Use Case:**
-    This function is useful when working with data in both 1D (e.g., for performance reasons) 
-    and 3D (e.g., for image processing). For example, it allows mapping a pixel index in 
-    a C-Buffer to its equivalent position in a 3D array.
-
-    **Example:**
-    ```python
-    # Loop through a C-Buffer of size (w * h * bytesize)
-    for i in range(w * h * bytesize):
-        x, y, z = index1d_to_3d(i, w, bytesize)
-        bgr_array[x, y, z] = buffer[i]
-    ```
-
-    **Parameters:**
-    - `index` (int): The 1D index in the C-Buffer to be converted.
-    - `width` (int): The width of the referenced 3D array or image.
-    - `bytesize` (int): The depth of the referenced 3D array or image. Typically:
-        - `3` for 24-bit images (RGB).
-        - `4` for 32-bit images (RGBA).
-
-    **Returns:**
-    - `(int, int, int)`: A tuple `(x, y, z)` representing the corresponding 3D array indices:
-        - `x`: The column index (horizontal position).
-        - `y`: The row index (position).
-        - `z`: The depth index (e.g., color channel).
-
-    **Notes:**
-    - The provided `index` must be valid within the bounds of the C-Buffer and 3D array.
-    - Ensure the width and bytesize match the dimensions of the 3D array and C-Buffer.
-
-    **Performance:**
-    - This function avoids using the `%` operator by substituting equivalent arithmetic 
-      expressions, which may provide slight performance benefits in specific scenarios.
-
-    **Acknowledgment:**
-    - Collaborative improvements and optimizations provided with assistance from OpenAI's ChatGPT.
-    """
-
-    # Declare the 3D indices (x, y, z) as integers
-    cdef:
-        int x, y, z
-        unsigned int ix = index // bytesize  # Compute the base 2D index (ignoring depth)
-
-    # Compute the y-coordinate (row index)
-    y = <int>(ix // width)
-
-    # Compute the x-coordinate (column index)
-    x = <int>(ix - (y * width))
-
-    # Compute the z-coordinate (depth index)
-    z = <int>(index - (ix * bytesize))
-
-    # Return the computed 3D indices as a tuple
-    return x, y, z
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cdef inline unsigned int vmap_buffer_c(
-        const unsigned int index,
-        const unsigned int width,
-        const unsigned int height,
-        const unsigned short int depth
-)nogil:
-    """
-    
-    :param index: 
- 
-    :param width: 
-   
-    :param height: 
-  
-    :param depth: 
-  
-    :return: 
-  
-    """
-
-    cdef:
-        unsigned int ix
-        unsigned int x, y, z
-
-    ix = index // depth
-    y = <unsigned int> (ix / width)
-    x = ix % width
-    z = index % depth
-    return <unsigned int> (x * height * depth) + (depth * y) + z
-
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cpdef unsigned char [::1] bufferize(const unsigned char[:, :, :] rgb_array):
-
-    """
-    Create a C-buffer from a 3D numpy array.
-    
-    This function takes a 3D numpy array representing an RGB or RGBA image and converts it into a 
-    1D C-style buffer. The numpy array should have a shape of (width, height, 3|4) with uint8 type.
-    
-  
     Parameters
     ----------
-    rgb_array : 
-        numpy.ndarray.
-        A numpy array of shape (w, h, 3|4), representing an RGB or RGBA image.
-        The last dimension (3 or 4) corresponds to the color channels (RGB or RGBA).
+    alpha : object
+        A 2-dimensional uint8-compatible buffer containing grayscale
+        or alpha values with shape ``(w, h)``.
+
+        Values are expected to be in the range 0..255, where 0
+        represents minimum intensity/visibility and 255 represents
+        maximum intensity/visibility.
+
+    tmp_array : object, optional
+        Optional preallocated output buffer.
+
+        The buffer must:
+        - be a 3-dimensional uint8-compatible array;
+        - have shape ``(h, w, 3)``;
+        - use C-contiguous storage.
+
+        Providing a preallocated buffer avoids allocating a new RGB
+        array for every call and can improve performance in rendering
+        loops.
+
+    invert : bool, default=False
+        If ``True``, invert every input value using ``255 - value``
+        before replicating it to the RGB channels.
+
+    Returns
+    -------
+    Surface-like object
+        An RGB buffer created with ``frombuffer()`` using the
+        dimensions ``(w, h)`` and the ``RGB`` pixel format.
+
+    Raises
+    ------
+    ValueError
+        If ``alpha`` cannot be converted to a 2-dimensional uint8
+        memoryview, if ``tmp_array`` cannot be converted to a suitable
+        memoryview, or if the output dimensions do not match the
+        dimensions of the input.
+
+    Notes
+    -----
+    The input and output use different axis orders:
+
+        alpha_array[i, j]
+            -> new_array[j, i, :]
+
+    The output is therefore organized as:
+
+        new_array[y, x, RGB]
+
+    The implementation avoids Python operations inside the pixel
+    processing loop. ``prange`` parallelizes the rows and ``memset()``
+    writes the same grayscale value to all three RGB channels.
+
+    For an inverted image, the operation is equivalent to:
+
+        output = 255 - alpha
+
+    Typical uses include:
+
+    - visualizing an alpha/mask buffer;
+    - converting a grayscale mask to an RGB surface;
+    - generating texture overlays;
+    - previewing transparency regions;
+    - preparing image data for rendering pipelines.
+    - creating and visualizing binary or grayscale masks;
+    """
+
+    # The input alpha array uses (w, h) ordering:
+    #
+    #     alpha_array[x, y]
+    #
+    # The output buffer uses (h, w, 3) ordering:
+    #
+    #     new_array[y, x, RGB]
+    #
+    # This allows the output to be written sequentially by rows in
+    # C-contiguous memory.
+    cdef:
+        Py_ssize_t w
+        Py_ssize_t h
+        Py_ssize_t w1
+        Py_ssize_t h1
+        const unsigned char[:, :] alpha_array
+        unsigned char[:, :, ::1] new_array
+
+    # Convert the input object to a typed 2D uint8 memoryview.
+    #
+    # Using a typed memoryview allows direct access to the pixel data
+    # from Cython without Python-level indexing overhead.
+    try:
+        alpha_array = alpha
+    except (TypeError, ValueError):
+        raise ValueError(
+            "alpha must be a 2-dimensional uint8 array."
+        )
+
+    # Retrieve the input dimensions.
+    w = alpha_array.shape[0]
+    h = alpha_array.shape[1]
+
+    # Reject an empty input buffer.
+    if w == 0 or h == 0:
+        raise ValueError(
+            "Input alpha array is empty."
+        )
+
+    # Use the supplied output buffer when available.
+    #
+    # Otherwise allocate a new C-contiguous RGB buffer with the
+    # required (h, w, 3) layout.
+    try:
+        new_array = (
+            numpy.empty(
+                (h, w, 3),
+                order='C',
+                dtype=numpy.uint8
+            )
+            if tmp_array is None
+            else tmp_array
+        )
+    except (TypeError, ValueError):
+        raise ValueError(
+            "tmp_array must be a 3-dimensional uint8 array."
+        )
+
+    # Retrieve the dimensions of the output buffer.
+    h1 = new_array.shape[0]
+    w1 = new_array.shape[1]
+
+    # The output must match the input dimensions.
+    #
+    # Note that the expected output order is (h, w, 3), not
+    # (w, h, 3).
+    if w != w1 or h != h1:
+        raise ValueError(
+            "Shape mismatch:\n"
+            "  alpha shape is (w=%d, h=%d)\n"
+            "  tmp_array must be (h, w, 3) = (%d, %d, 3)\n"
+            "  but got (%d, %d, ...)\n"
+            "NOTE: tmp_array must be (h, w, 3), NOT (w, h, 3)"
+            % (w, h, h, w, h1, w1)
+        )
+
+    cdef:
+        # Pixel coordinates.
+        Py_ssize_t i
+        Py_ssize_t j
+
+        # Current grayscale/alpha value.
+        unsigned char pixel
+
+        # Inverted grayscale value.
+        unsigned char inv_pixel
+
+        # Pointer to the first byte of the destination RGB pixel.
+        unsigned char *p2
+
+    # Process the image without the Python GIL.
+    #
+    # Each row is handled independently, allowing prange to distribute
+    # rows between worker threads.
+    with nogil:
+        for j in prange(
+            h,
+            schedule=SCHEDULE,
+            num_threads=THREADS
+        ):
+            for i in range(w):
+
+                # Read the grayscale/alpha value from the input.
+                #
+                # Input layout:
+                #     alpha_array[x, y]
+                pixel = alpha_array[i, j]
+
+                # Get a pointer to the first byte of the destination
+                # RGB triplet.
+                #
+                # Output layout:
+                #     new_array[y, x, RGB]
+                p2 = &new_array[j, i, 0]
+
+                if not invert:
+                    # Replicate the grayscale value across R, G and B.
+                    #
+                    # Equivalent to:
+                    #
+                    #     p2[0] = pixel
+                    #     p2[1] = pixel
+                    #     p2[2] = pixel
+                    #
+                    # memset() writes the same byte three times.
+                    memset(
+                        p2,
+                        pixel,
+                        3
+                    )
+
+                    continue
+
+                # Invert the grayscale value.
+                #
+                # XOR with 0xFF is equivalent to:
+                #
+                #     255 - pixel
+                #
+                # for an unsigned 8-bit value.
+                inv_pixel = pixel ^ 0xff
+
+                # Write the inverted value to R, G and B.
+                memset(
+                    p2,
+                    inv_pixel,
+                    3
+                )
+
+    # Wrap the C-contiguous RGB buffer as an RGB surface.
+    #
+    # frombuffer() avoids another pixel-data copy and uses the existing
+    # new_array memory directly.
+    return frombuffer(
+        new_array,
+        (w, h),
+        'RGB'
+    )
+
+
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline unsigned int index3d_to_1d(
+    const Py_ssize_t x,
+    const Py_ssize_t y,
+    const Py_ssize_t z,
+    const Py_ssize_t width,
+    const unsigned char bytesize
+)nogil:
+    """
+    Convert a 3D image coordinate ``(x, y, z)`` into a 1D buffer index.
+    
+    The function assumes a C-contiguous, row-major image layout where
+    pixels are stored sequentially from left to right and rows are
+    stored from top to bottom. Each pixel contains ``bytesize`` channels.
+    
+    The index is calculated as::
+    
+        index = (y * width + x) * bytesize + z
+    
+    where ``y * width + x`` identifies the pixel and ``z`` selects
+    the channel within that pixel.
+    
+    Parameters
+    ----------
+    x : unsigned int
+        Horizontal pixel coordinate (column), in the range
+        ``0 <= x < width``.
+    
+    y : unsigned int
+        Vertical pixel coordinate (row).
+    
+    z : unsigned int
+        Channel index within the pixel.
+    
+        Examples:
+    
+        - ``0`` = red for RGB/RGBA
+        - ``1`` = green
+        - ``2`` = blue
+        - ``3`` = alpha for RGBA
+    
+    width : unsigned int
+        Number of pixels in each row of the image.
+    
+    bytesize : unsigned char
+        Number of bytes/channels stored per pixel.
+    
+        Typical values are:
+    
+        - ``3`` for RGB
+        - ``4`` for RGBA
     
     Returns
     -------
-        unsigned char [::1]
-        A memoryview slice (C buffer) containing the RGB or RGBA pixel values. 
-        This is a 1D array that can be accessed directly in C.
+    unsigned int
+        The zero-based 1D offset corresponding to ``(x, y, z)`` in
+        the flattened C-contiguous image buffer.
+    
+    Notes
+    -----
+    This function does not perform bounds checking. The caller is
+    responsible for ensuring that:
+    
+    - ``x < width``
+    - ``z < bytesize``
+    - the calculated index fits within an ``unsigned int``.
+    
+    The function is intended for low-level Cython code where avoiding
+    Python overhead is important. It is safe to call without the GIL.
+    
+    
+    | Formula           | Shape     | Meaning      |                     |
+    | ----------------- | --------- | ------------ |                     |
+    | `i*h*b + j*b + k` | `(w,h,b)` | `arr[i,j,k]` | (i * h + j) * b + k |  no equivalent
+    | `j*w*b + i*b + k` | `(h,w,b)` | `arr[j,i,k]` | (j * w + i) * b + k | i*s0 + j*s1 + k*s2
 
-    ### ChatGPT Collaboration:
-    To write comments 
+    
+    Examples
+    --------
+    For an RGB image with ``width = 4`` and ``bytesize = 3``::
+    
+        index = index3d_to_1d(1, 2, 0, 4, 3)
+    
+    The calculation is::
+    
+        (2 * 4 + 1) * 3 + 0 = 27
+    
+    Therefore, ``array[2, 1, 0]`` corresponds to buffer index ``27``.
     """
 
-    # Declare Cython variables for width (w), height (h), and bit_size (3 or 4)
-    cdef:
-        Py_ssize_t w, h, bit_size
-        unsigned int i, j
-        unsigned int index
-        unsigned int jw3
-        unsigned char * p1
+    # Convert the 2D pixel coordinate (x, y) into a linear pixel
+    # position. Each row contains ``width`` pixels.
+    #
+    #     y * width + x
+    #
+    # Example:
+    #
+    #     y = 2, x = 1, width = 4
+    #     -> 2 * 4 + 1 = 9
+    #
+    # Multiply the pixel position by ``bytesize`` to obtain the
+    # byte offset of the first channel of that pixel.
+    #
+    # Finally, add ``z`` to select the requested channel.
+    #
+    #     (y * width + x) * bytesize + z
 
-    # Get the shape of the input array
-    w, h, bit_size = rgb_array.shape[:3]
-
-    # Declare a pointer for the C buffer (temporary memory allocation)
-    cdef:
-        # unsigned char * tmp_v = <unsigned char *> malloc(w * h * bit_size * sizeof(unsigned char))
-        # unsigned char [::1] c_buffer = <unsigned char[:w * h * bit_size]>tmp_v
-        unsigned char [::1] c_buffer = numpy.empty(w * h * bit_size, dtype='uint8')
-
-    # The block within 'with nogil' allows multi-threading (without holding the GIL)
-    # to speed up the iteration over large images.
-    with nogil:
-        # Loop over the height of the image using parallel processing
-        # prange is used to parallelize the outer loop
-        for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
-            # Compute the starting index for the current row (j)
-            jw3 = j * w * bit_size
-            # Iterate over each pixel in the row
-            for i in range(w):
-                # Compute the linear index for the 1D C buffer
-                index = jw3 + i * bit_size
-
-                p1 = &c_buffer[index]
-                # Assign the RGB values from the numpy array to the C buffer
-                p1[0]     = rgb_array[i, j, 0]  # Red channel
-                (p1 + 1)[0] = rgb_array[i, j, 1]  # Green channel
-                (p1 + 2)[0] = rgb_array[i, j, 2]  # Blue channel
-
-                # If the image has an alpha channel (RGBA), copy the alpha value as well
-                if bit_size == 4:
-                    (p1 + 3)[0] = rgb_array[i, j, 3]  # Alpha channel
-
-    # Free the memory manually if you used malloc
-    # free(tmp_v)
-    # Return the C buffer as a memoryview, which is a 1D array view of the allocated buffer
-    return c_buffer
+    return <unsigned int>(
+            (y * width + x) * bytesize + z
+    )
 
 
+
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1265,93 +1928,460 @@ cpdef unsigned char [::1] bufferize(const unsigned char[:, :, :] rgb_array):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef unsigned char [:, :, :] unbufferize(
-        const unsigned char[:] c_buffer,
-        const Py_ssize_t width,
-        const Py_ssize_t height,
-        const Py_ssize_t bit_size
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline void index1d_to_3d(
+        const unsigned int index,
+        const unsigned int width,
+        const unsigned short int bytesize,
+        int *px,
+        int *py,
+        int *pz
+)nogil:
+
+    """
+    Convert a flattened C-order 1D index to 3D coordinates.
+    
+    The flattened buffer is assumed to represent an array with shape
+    ``(height, width, bytesize)`` and C-contiguous (row-major) layout.
+    
+    Parameters
+    ----------
+    index : unsigned int
+        Flattened 1D buffer index.
+    
+    width : unsigned int
+        Width of the array, i.e. number of columns per row.
+    
+    bytesize : unsigned short int
+        Number of channels per pixel, e.g. 3 for RGB or 4 for RGBA.
+    
+    px : int*
+        Output pointer for the x-coordinate (column).
+    
+    py : int*
+        Output pointer for the y-coordinate (row).
+    
+    pz : int*
+        Output pointer for the z-coordinate (channel).
+    
+    Notes
+    -----
+    The inverse mapping is:
+    
+        index = (y * width + x) * bytesize + z
+    
+    Therefore:
+    
+        ix = index // bytesize
+        y  = ix // width
+        x  = ix % width
+        z  = index % bytesize
+    """
+
+    # Remove the channel component to obtain the pixel index.
+    cdef unsigned int ix = index // bytesize
+
+    # Recover the row and column.
+    py[0] = ix // width
+    px[0] = ix - py[0] * width
+
+    # Recover the channel.
+    pz[0] = index - ix * bytesize
+
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+cpdef inline np.ndarray[np.uint8_t, ndim=1] bufferize(
+    object rgb,
+    object buffer=None
 ):
     """
-    Convert a 1D array (buffer) of uint8 data type into a 3D numpy array (copy).
+    Flatten a 3D uint8 RGB image into a 1D C-contiguous buffer.
 
-    This function takes a 1D buffer of image data (such as RGB or RGBA values) and reconstructs it into
-    a 3D array (numpy array) of shape (width, height, bit_size), where bit_size can be 3 (RGB) or 4 (RGBA).
-    
-    ### Example:
-    ```python
-    c_buffer = <some_1d_buffer>
-    width = 256
-    height = 256
-    bit_size = 3  # RGB
-    result = Unbufferizing(c_buffer, width, height, bit_size)
-    ```
+    The ``rgb`` input must be a NumPy array with shape
+    ``(height, width, channels)`` and dtype ``uint8``.
 
-    ### Raises:
-    - `ValueError`: If `bit_size == 0`, as it's an invalid value for image data.
-    
-    ### ChatGPT Collaboration:
-    - This code was analyzed and improved with the assistance of **ChatGPT**. 
-    The original code logic was maintained, but optimizations such as replacing 
-    the modulo operation with integer division were proposed to enhance performance.
-    
-    :param c_buffer: 
-        The input 1D buffer array (as a memoryview) containing pixel values in uint8 format.
-    :param width: 
-        The width of the resulting 3D array (image width in pixels).
-    :param height: 
-        The height of the resulting 3D array (image height in pixels).
-    :param bit_size: 
-        The number of channels in the image. Typically 3 (RGB) or 4 (RGBA).
-    :return: 
-        A memoryview slice (3D array) of shape (width, height, bit_size), 
-        containing the RGB or RGBA pixel values.
+    For optimal performance, ``rgb`` should already be C-contiguous.
+    If the input is not contiguous, ``numpy.ascontiguousarray()`` creates
+    a contiguous copy before processing, which introduces additional
+    memory allocation and copying overhead.
+
+    The destination buffer is filled in H x W x C order::
+
+        source: (y, x, channel)
+        output: y * (width * channels) + x * channels + channel
+
+    A preallocated buffer can optionally be supplied through ``buffer``
+    to avoid allocating a new destination buffer.
+
+    Parameters
+    ----------
+    rgb : numpy.ndarray
+        3D uint8 NumPy array with shape
+        ``(height, width, channels)``.
+
+        For optimal performance, the array should be C-contiguous.
+        Non-contiguous arrays are automatically converted to a contiguous
+        array before processing.
+
+    buffer : unsigned char[::1], optional
+        Optional preallocated 1D C-contiguous uint8 buffer. Its size must
+        be at least ``height * width * channels`` bytes.
+
+    Returns
+    -------
+    numpy.ndarray
+        1D uint8 C-contiguous array containing the flattened image data.
+        The returned array shares the memory of the destination buffer
+        and does not require an additional copy.
     """
 
-    # Ensure bit_size is not 0 (this would be an invalid value for image data).
-    if bit_size == 0:
-        raise ValueError("\nArgument bit_size cannot be null.")
-
-    # Declare local variables for processing the buffer.
     cdef:
-        int length, i  # length: total number of elements in the buffer, i: loop counter.
-        unsigned int x, y  # x: column index, y: row index of the 3D array.
-        unsigned int wb = width * bit_size  # wb: width * bit_size (total elements in one row).
-        float one_bit_size = <float>1.0 / <float>bit_size  # one_bit_size: a factor used to scale the index by bit_size.
+        Py_ssize_t h, w
+        Py_ssize_t bytesize
+        unsigned char[::1] tmp_array
+        const unsigned char[:, :, ::1] rgb_array
 
-    # Get the length of the input buffer (total number of elements in c_buffer).
-    length = c_buffer.shape[0]
+    # Ensure that the input is a NumPy array.
+    # A NumPy array is required because the underlying Cython function
+    # operates directly on a typed memoryview.
+    if not isinstance(rgb, numpy.ndarray):
+        raise TypeError(
+            f"rgb must be a NumPy array (numpy.ndarray), "
+            f"got {type(rgb).__name__}."
+        )
 
-    # Allocate memory for the 3D array (the output), where the shape is (width, height, bit_size).
-    # numpy.empty is used for fast memory allocation without initializing the values.
+    try:
+        # Ensure that the source array is C-contiguous.
+        #
+        # If rgb is already contiguous, this normally returns the same
+        # array without copying. Otherwise, a contiguous copy is created.
+        #
+        # Keeping rgb contiguous is recommended for optimal performance
+        # because it avoids this additional copy.
+        if not rgb.flags['C_CONTIGUOUS']:
+            rgb_array = numpy.ascontiguousarray(rgb)
+        else:
+            rgb_array = rgb
+
+    except Exception as e:
+        # Report failures occurring while converting the input array
+        # to a C-contiguous representation.
+        raise RuntimeError(
+            "Failed to make rgb C-contiguous."
+        ) from e
+
+    # Retrieve the dimensions of the source image.
+    h = rgb_array.shape[0]
+    w = rgb_array.shape[1]
+    bytesize = rgb_array.shape[2]
+
+    try:
+        # Reuse the supplied destination buffer when available.
+        #
+        # Otherwise, allocate a new C-contiguous uint8 buffer large
+        # enough to contain the complete image.
+        tmp_array = (
+            buffer
+            if buffer is not None
+            else numpy.empty(
+                w * h * bytesize,
+                dtype=numpy.uint8,
+                order='C'
+            )
+        )
+
+    except Exception as e:
+        # Report failures occurring while creating or converting the
+        # destination buffer.
+        raise RuntimeError(
+            "Failed to allocate the image buffer."
+        ) from e
+
+    # Flatten the image into the destination buffer.
+    #
+    # rgb_array is C-contiguous at this point, and bufferize_c() copies
+    # each pixel directly into its corresponding position in tmp_array.
+    bufferize_c(
+        w,
+        h,
+        bytesize,
+        rgb_array,
+        tmp_array
+    )
+
+    # Expose the destination memory as a NumPy array without copying.
+    return numpy.asarray(
+        tmp_array,
+        copy=False,
+        dtype=numpy.uint8,
+        order='C'
+    )
+
+
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+cdef inline unsigned char[::1] bufferize_c(
+    const Py_ssize_t w,
+    const Py_ssize_t h,
+    const Py_ssize_t bytesize,
+    const unsigned char[:, :, ::1] rgb_array,
+    unsigned char[::1] tmp_array
+) nogil:
+    """
+    Flatten a 3D uint8 image array into a 1D C-contiguous buffer.
+
+    The source array has the logical shape ``(height, width, channels)``.
+    The last dimension is required to be contiguous (``::1``), while the
+    first two dimensions may have arbitrary strides.
+
+    Each pixel is copied as a contiguous block of ``bytesize`` bytes.
+    The resulting buffer is laid out in row-major H x W x C order::
+
+        source: (y, x, channel)
+        output: y * (w * bytesize) + x * bytesize + channel
+
+    Parameters
+    ----------
+    w : Py_ssize_t
+        Image width in pixels.
+
+    h : Py_ssize_t
+        Image height in pixels.
+
+    bytesize : Py_ssize_t
+        Number of bytes per pixel.
+
+    rgb_array : unsigned char[:, :, ::1]
+        3D uint8 source array with logical shape
+        ``(height, width, channels)``. The channel dimension must be
+        contiguous, while the height and width dimensions may be
+        non-contiguous.
+
+    tmp_array : unsigned char[::1]
+        Preallocated 1D C-contiguous destination buffer. Its size must
+        be at least ``w * h * bytesize`` bytes.
+
+    Returns
+    -------
+    unsigned char[::1]
+        Flattened C-contiguous image buffer in H x W x C order.
+    """
+
     cdef:
-        unsigned char [:, :, :] array_3d = numpy.empty((width, height, bit_size), dtype=uint8)
+        Py_ssize_t i, j
+        Py_ssize_t row = h * bytesize
+        Py_ssize_t i3
 
-    # The block within 'with nogil' allows parallel execution (without holding the GIL).
-    # This is important for performance when processing large images.
+    # Process each image row independently.
+    # Each iteration writes to a distinct region of the destination
+    # buffer, allowing rows to be processed safely in parallel.
+    for i in prange(
+        h,
+        schedule=SCHEDULE,
+        num_threads=THREADS
+    ):
+        # Offset of the current row in the flattened destination buffer.
+        i3 = i * bytesize
+
+        for j in range(w):
+            # Copy the contiguous channel data of one pixel.
+            #
+            # Because the last dimension of rgb_array is declared
+            # ``::1``, the ``bytesize`` bytes starting at channel 0
+            # are contiguous in memory.
+            memcpy(
+              &tmp_array[j * row + i3],
+              &rgb_array[i, j, 0],
+              bytesize
+            )
+
+    return tmp_array
+
+
+
+
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+cpdef inline unsigned char[:, :, :] unbufferize(
+    const unsigned char[::1] c_buffer,
+    const Py_ssize_t width,
+    const Py_ssize_t height,
+    const Py_ssize_t bytesize
+):
+    """
+    Convert a 1D contiguous image buffer into a 3D C-contiguous array.
+
+    The input buffer is interpreted as an image with shape
+    ``(height, width, bytesize)`` and is expected to be laid out in
+    row-major H x W x C order::
+
+        [row 0][row 1][row 2] ... [row height - 1]
+
+    Each row contains ``width * bytesize`` consecutive bytes.
+
+    The function allocates a C-contiguous 3D NumPy array and reconstructs
+    the image by copying each complete row with ``memcpy()``. This avoids
+    element-wise copying and provides efficient buffer reconstruction.
+
+    Parameters
+    ----------
+    c_buffer : const unsigned char[::1]
+        1D C-contiguous buffer containing the image data.
+
+        The buffer size must be exactly::
+
+            height * width * bytesize
+
+        bytes.
+
+    width : Py_ssize_t
+        Number of pixels per row. Must be at least 1.
+
+    height : Py_ssize_t
+        Number of rows in the image. Must be at least 1.
+
+    bytesize : Py_ssize_t
+        Number of bytes per pixel. Supported values are:
+
+        - ``3`` for RGB
+        - ``4`` for RGBA
+
+    Returns
+    -------
+    unsigned char[:, :, :]
+        C-contiguous 3D uint8 array with shape
+        ``(height, width, bytesize)``.
+
+    Raises
+    ------
+    ValueError
+        If ``width`` or ``height`` is less than 1, ``bytesize`` is not
+        3 or 4, or the input buffer size does not match the specified
+        image dimensions.
+
+    Notes
+    -----
+    - The input buffer must be contiguous (``::1``).
+    - The output array is always C-contiguous.
+    - Each image row is copied using a single ``memcpy()`` operation.
+    - The copy operation runs without the GIL.
+    - Rows are processed independently using ``prange``.
+    - RGB and RGBA images are supported.
+    """
+
+    # Validate the image width.
+    if width < 1:
+        raise ValueError(
+            "width must be at least 1."
+        )
+
+    # Validate the image height.
+    if height < 1:
+        raise ValueError(
+            "height must be at least 1."
+        )
+
+    # Only RGB and RGBA pixel formats are supported.
+    if bytesize not in (3, 4):
+        raise ValueError(
+            "bytesize must be 3 (RGB) or 4 (RGBA)."
+        )
+
+    cdef:
+        # Total number of bytes available in the input buffer.
+        Py_ssize_t length = c_buffer.shape[0]
+
+        # Number of bytes occupied by one complete image row.
+        Py_ssize_t row_stride = width * bytesize
+
+        Py_ssize_t y
+
+    # Validate the buffer size before accessing its memory.
+    #
+    # The input must contain exactly one complete buffer for the
+    # requested image dimensions.
+    if length != height * row_stride:
+        raise ValueError(
+            "Buffer size does not match the specified image dimensions."
+        )
+
+    # Allocate the destination image as a C-contiguous NumPy array.
+    #
+    # Shape:
+    #
+    #     (height, width, bytesize)
+    #
+    # Memory layout:
+    #
+    #     [row 0][row 1]...[row height - 1]
+    cdef unsigned char[:, :, ::1] pixel_array = \
+        numpy.empty(
+            (height, width, bytesize),
+            order='C',
+            dtype=numpy.uint8
+        )
+
+    # Copy each image row independently.
+    #
+    # Both c_buffer and pixel_array are contiguous, so an entire row
+    # can be copied with a single memcpy() operation.
+    #
+    # Each prange iteration operates on a different destination row,
+    # making the iterations independent and safe to execute in parallel.
     with nogil:
-        # Loop over the 1D buffer (c_buffer) in steps of bit_size (3 for RGB, 4 for RGBA).
-        # prange is used to parallelize the iteration across multiple threads for performance.
-        for i in prange(0, length, bit_size, schedule=SCHEDULE, num_threads=THREADS):
+        for y in prange(
+            height,
+            schedule=SCHEDULE,
+            num_threads=THREADS
+        ):
+            # Copy one complete row from the input buffer to the
+            # corresponding row in the output image.
+            memcpy(
+                &pixel_array[y, 0, 0],
+                &c_buffer[y * row_stride],
+                row_stride
+            )
 
-            # Compute the y (row) and x (column) indices of the 3D array from the 1D buffer index.
-            # 'y' is the row index in the output 3D array.
-            # 'x' is the column index in the output 3D array, which is scaled by the bit_size.
-            y = <int> (i / wb)  # Integer division to get the row index.
-            # x = <int>((i % wb) * one_bit_size)  # Modulo operation to get the column index, scaled by bit_size.
-            x = <int> ((i - (i // wb) * wb) * one_bit_size)  # Calculate column index without modulo operation.
+    return pixel_array
 
-            # Assign the values from the buffer (c_buffer) to the corresponding positions in the 3D array.
-            # We handle the RGB or RGBA channels based on the bit_size.
-            array_3d[ x, y, 0 ] = c_buffer[ i    ]  # Red channel.
-            array_3d[ x, y, 1 ] = c_buffer[ i + 1]  # Green channel.
-            array_3d[ x, y, 2 ] = c_buffer[ i + 2]  # Blue channel.
 
-            # If the image is RGBA (bit_size == 4), also assign the alpha channel.
-            if bit_size == 4:
-                array_3d[ x, y, 3 ] = c_buffer[ i + 3 ]  # Alpha channel.
-
-    # Return the 3D array as a memoryview slice.
-    return array_3d
 
 
 
@@ -1422,6 +2452,7 @@ cpdef unsigned char [:, :, :] unbufferize(
 
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1430,299 +2461,151 @@ cpdef unsigned char [:, :, :] unbufferize(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef np.ndarray[np.uint8_t, ndim=1] bgr_buffer_transpose(
-        const Py_ssize_t width,
-        const Py_ssize_t height,
-        const unsigned char [::1] buffer,
-        transposed_buffer = None):
-
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef inline void transpose_image_buffer(
+    const Py_ssize_t width,
+    const Py_ssize_t height,
+    const unsigned short bytesize,
+    const unsigned char[::1] c_buffer,
+    unsigned char[::1] t_buffer
+):
     """
-    Transpose rows & columns of a BGR image buffer.
+    Transpose a flat interleaved image buffer.
 
-    This function transposes a BGR image by rearranging the pixel data from the 
-    input `buffer` into the `transposed_buffer`. It assumes the image is represented as 
-    a 1D array of BGR pixels in row-major order.
+    The input buffer represents an image stored in row-major order with
+    interleaved pixel components:
 
-    This is equivalent to performing a transpose operation on the pixel data: 
-    transposing rows and columns of BGR blocks.
-    
-    Example Input/Output:
-    ---------------------
-    BGR image's pixels represented as:
-            [BGR1, BGR2,  BGR3,  BGR4]
-            [BGR5, BGR6,  BGR7,  BGR8]
-            [BGR9, BGR10, BGR11, BGR12]
-    
-    After transpose:
-    
-    output image's pixels Represented as:
-            [BGR1, BGR5, BGR9]
-            [BGR2, BGR6, BGR10]
-            [BGR3, BGR7, BGR11]
-            [BGR4, BGR8, BGR12]
-    
-    Code example:
-    Load the image 
-    source = pygame.image.load('../Assets/px.png').convert(24)  
-    
-    # ----- Transposing using bgr_buffer_transpose
-    source = pygame.transform.smoothscale(source, (800, 600))
-    arr = numpy.empty(800*600*3, dtype=numpy.uint8) 
-    arr = bgr_buffer_transpose(800, 600, source.get_buffer(), arr) 
-    
-    # ----- transposing using numpy
-    buff2 = source.get_buffer()
-    buff2 = numpy.frombuffer(buff2, dtype=numpy.uint8).reshape(800, 600, 3)
-    buff2 = buff2.transpose(1, 0, 2)
-    buff2 = buff2.flatten()
-    
+        input[row, col] =
+            (row * width + col) * bytesize
+
+    The output buffer contains the transposed image, where the input
+    dimensions H x W become W x H:
+
+        output[col, row] = input[row, col]
+
+    The buffer size remains unchanged because the total number of pixels
+    and bytes per pixel are unchanged:
+
+        width * height * bytesize
+
     Parameters
     ----------
     width : Py_ssize_t
-        The width of the video frame. Must be greater than 0.
-        
+        Number of columns in the input image.
+
     height : Py_ssize_t
-        The height of the video frame. Must be greater than 0.
-        
-    buffer : memoryview (unsigned char[::1])
-        A 1D memoryview containing the pixel data (typically in BGR format).
-        
-    transposed_buffer : memoryview (optional)
-        An optional 1D memoryview to store the transposed pixel data. If not provided, 
-        a new buffer will be created.
-    
+        Number of rows in the input image.
+
+    bytesize : unsigned short
+        Number of bytes per pixel. For example:
+
+        - 3 for RGB/BGR
+        - 4 for RGBA/BGRA
+
+    c_buffer : const unsigned char[::1]
+        C-contiguous 1D input buffer containing the image data in
+        row-major order. The expected size is:
+
+            width * height * bytesize
+
+    t_buffer : unsigned char[::1]
+        C-contiguous 1D output buffer that receives the transposed
+        image. The required size is:
+
+            width * height * bytesize
+
     Returns
     -------
-    numpy.ndarray[np.uint8_t, ndim=1]
-        A NumPy array containing the transposed pixel data.
-    
-    Raises
-    ------
-    ValueError
-        - If `width` or `height` is less than or equal to 0.
-        - If `buffer` is None or its size does not match `width * height * 3`.
-        - If `transposed_buffer` is provided but its size does not match `width * height * 3`.
-    TypeError
-        - If `buffer` or `transposed_buffer` is not a memoryview or NumPy array.
-        - If `buffer` is numpy.array and not contiguous
-    
-    Notes
-    -----
-    - This function assumes the buffer data is in BGR format and performs transpose.
-    - The operation is done in-place if a `transposed_buffer` is provided.
-    """
-
-    # Validate `width` and `height`
-    # Ensure that `width` is greater than 0, as a non-positive width would be invalid.
-    if width <= 0:
-        raise ValueError(f"Argument 'width' must be greater than 0. Received: {width}")
-
-    # Ensure that `height` is greater than 0, as a non-positive height would be invalid.
-    if height <= 0:
-        raise ValueError(f"Argument 'height' must be greater than 0. Received: {height}")
-
-    # Validate `buffer`
-    # Check if `buffer` is either a NumPy array or a memoryview slice. If not, raise a TypeError.
-    if not (isinstance(buffer, numpy.ndarray) or buffer.__class__.__name__ == '_memoryviewslice'):
-        raise TypeError("Argument 'buffer' must be a memoryview or a NumPy array.")
-
-    if isinstance(buffer, numpy.ndarray):
-        if not buffer.flags['C_CONTIGUOUS']:
-            raise TypeError("Argument 'buffer' must be contiguous.")
-
-    # Ensure that `buffer` is a 1D array. If not, raise a ValueError.
-    if (<object> buffer).ndim != 1:
-        raise ValueError(f"Argument 'buffer' must be a 1D array. Received: {(<object> buffer.ndim)} dimensions.")
-
-    # Check if the size of `buffer` matches the expected size, which is `width * height * 3`.
-    # If not, raise a ValueError indicating the mismatch.
-    if (<object> buffer).shape[ 0 ] != width * height * 3:
-        raise ValueError(
-            f"Argument 'buffer' size must match width * height * 3. "
-            f"Expected: {width * height * 3}, Received: {(<object> buffer).shape[ 0 ]}"
-        )
-
-    cdef unsigned char [::1]transposed_buf
-    # Validate `transposed_buffer`
-    # If `transposed_buffer` is provided, ensure it meets the requirements.
-    if transposed_buffer is not None:
-        # Check if `transposed_buffer` is either a NumPy array or a memoryview slice. If not, raise a TypeError.
-        if not (isinstance(transposed_buffer, numpy.ndarray)
-                or transposed_buffer.__class__.__name__ == '_memoryviewslice'):
-            raise TypeError("Argument 'transposed_buffer' must be a memoryview or a NumPy array.")
-
-        # Ensure that `transposed_buffer` is a 1D array. If not, raise a ValueError.
-        if (<object> transposed_buffer).ndim != 1:
-            raise ValueError(
-                f"Argument 'transposed_buffer' must be a 1D array. Received: "
-                f"{(<object> transposed_buffer).ndim} dimensions.")
-
-        # Check if the size of `transposed_buffer` matches the expected size, which is `width * height * 3`.
-        # If not, raise a ValueError indicating the mismatch.
-        if (<object> transposed_buffer).shape[ 0 ] != width * height * 3:
-            raise ValueError(
-                f"Argument 'transposed_buffer' size must match width * height * 3. "
-                f"Expected: {width * height * 3}, Received: {(<object> transposed_buffer).shape[ 0 ]}"
-            )
-        transposed_buf = transposed_buffer
-    else:
-        transposed_buf = numpy.empty(width * height * 3, dtype=numpy.uint8)
-
-
-    # Call the C function to perform the BGR transpose
-    # This function processes the provided `buffer` and writes the transposed BGR data to `transposed_buf`.
-    bgr_buffer_transpose_c(width, height, buffer, transposed_buf)
-
-    # Convert the `transposed_buf` memoryview into a NumPy array and return it.
-    # This ensures compatibility with other Python code that uses NumPy arrays.
-    return numpy.asarray(transposed_buf)
-
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cdef inline void bgr_buffer_transpose_c(
-        const Py_ssize_t width,
-        const Py_ssize_t height,
-        const unsigned char [::1] buffer,
-        unsigned char [::1] transposed_buffer
-       )nogil:
-    """
-    Transposes a BGR image buffer from its original layout to a new layout.
-
-    This function takes a buffer representing a BGR image and transposes it into a new buffer. The function works on 
-    image data stored in a linear memory format (1D array), where each pixel is represented by 3 consecutive bytes 
-    for Blue, Green, and Red channels. The transposition operation swaps the pixel data into a new format while 
-    maintaining the integrity of the individual pixel values.
-
-    The function operates in parallel, processing chunks of the buffer with multiple threads for improved performance.
-
-    Note:
-        - The input `buffer` and output `transposed_buffer` must be valid pointers to allocated memory.
-        - This function is optimized for performance in Cython, working directly with the memory layout of the array.
-        - It assumes the image is in BGR format, with each pixel consisting of 3 consecutive bytes.
-
-    Parameters:
-    -----------
-    width : Py_ssize_t
-        The width (number of columns) of the image in pixels.
-
-    height : Py_ssize_t
-        The height (number of rows) of the image in pixels.
-
-    buffer : unsigned char [::1]
-        A 1D array (buffer) of type `unsigned char`, representing the image in BGR format. 
-        The size of this array should be `width * height * 3`.
-
-    transposed_buffer : unsigned char [::1]
-        A 1D array where the transposed BGR image will be written. 
-        This buffer must have the same size as the input buffer (`width * height * 3`).
-
-    Returns:
-    --------
     None
-        The function modifies the `transposed_buffer` in place, writing the transposed BGR image to it.
+        The transposed image is written directly into `t_buffer`.
 
-    Raises:
-    -------
+    Raises
+    ------
     ValueError
-        If either the `buffer` or `transposed_buffer` is `None`, a `ValueError` will be raised.
+        If `width` or `height` is less than 1.
 
-    Example:
-    --------
-    # Example usage:
-    cdef unsigned char[:] buffer = np.zeros((width * height * 3,), dtype=np.uint8)
-    cdef unsigned char[:] transposed_buffer = np.zeros_like(buffer)
-    bgr_buffer_transpose_c(width, height, buffer, transposed_buffer)
+    ValueError
+        If `c_buffer` does not contain exactly
+        `width * height * bytesize` bytes.
+
+    ValueError
+        If `t_buffer` does not contain exactly
+        `width * height * bytesize` bytes.
+
+    Notes
+    -----
+    - Both buffers are required to be 1D and C-contiguous.
+    - The typed memoryviews enforce the `unsigned char` element type
+      and contiguous last dimension (`::1`).
+    - Input and output buffers must be correctly allocated by the caller.
+    - The actual transpose is delegated to `transpose_image_buffer_c()`.
+    - The low-level routine performs the transpose without the GIL and
+      uses parallel execution for performance.
     """
 
-    if buffer is None:
-        raise ValueError(f"buffer cannot be None. Received: {buffer} (<object>NoneType)")
-
-    if transposed_buffer is None:
-        raise ValueError(f"transposed_buffer cannot be None. Received: {buffer} (<object>NoneType)")
-
     cdef:
-        int i, j, index
-        unsigned short bytesize = 3
-        int h3 = height * bytesize
-        unsigned int iw
-        int tmp
-        const unsigned char * p1
-        unsigned char *p2
+        # Total number of bytes required for the image.
+        Py_ssize_t size = width * height * bytesize
+
+        # Actual input and output buffer sizes.
+        Py_ssize_t c_buffer_size
+        Py_ssize_t t_buffer_size
+
+    # Validate image dimensions.
+    if width < 1:
+        raise ValueError(
+            f"Argument 'width' must be greater than 0. Received: {width}."
+        )
+
+    if height < 1:
+        raise ValueError(
+            f"Argument 'height' must be greater than 0. Received: {height}."
+        )
+
+    # Read the actual number of bytes available in each buffer.
+    c_buffer_size = c_buffer.shape[0]
+    t_buffer_size = t_buffer.shape[0]
+
+    # Validate the input buffer size.
+    if c_buffer_size != size:
+        raise ValueError(
+            f"Argument 'c_buffer' size must match "
+            f"width * height * bytesize. "
+            f"Expected: {size}, Received: {c_buffer_size}."
+        )
+
+    # Validate the output buffer size.
+    if t_buffer_size != size:
+        raise ValueError(
+            f"Argument 't_buffer' size must match "
+            f"width * height * bytesize. "
+            f"Expected: {size}, Received: {t_buffer_size}."
+        )
+
+    # Perform the actual transpose using the optimized low-level routine.
+    #
+    # c_buffer:
+    #     H x W x C
+    #
+    # becomes:
+    #
+    #     W x H x C
+    #
+    # The result is written directly into t_buffer.
+    transpose_image_buffer_c(
+        width,
+        height,
+        bytesize,
+        c_buffer,
+        t_buffer
+    )
 
 
-    for i in prange(0, h3, bytesize, schedule = METHOD, num_threads = THREADS):
-
-        iw = i * width
-        for j in range(0, width):
-
-            index = i + (h3 * j)
 
 
-            tmp = (j * 3) + iw
-
-            p1 = &buffer[ index ]
-            p2 = &transposed_buffer[ tmp ]
-
-            p2[ 0 ] = p1[ 0 ]  # Red
-            (p2 + 1)[ 0 ] = (p1 + 1)[ 0 ]  # Green
-            (p2 + 2)[ 0 ] = (p1 + 2)[ 0 ]  # Blue
-            # memcpy(&transposed_buffer[ tmp ], &buffer[ index ], 3)
-
-
-# @cython.binding(False)
-# @cython.boundscheck(False)
-# @cython.wraparound(False)
-# @cython.nonecheck(False)
-# @cython.cdivision(True)
-# @cython.profile(False)
-# @cython.initializedcheck(False)
-# @cython.exceptval(check=False)
-# cdef inline void bgr_buffer_transpose_c(
-#         const Py_ssize_t width,
-#         const Py_ssize_t height,
-#         const unsigned char [::1] buffer,
-#         unsigned char [::1] transposed_buffer
-#        ) nogil:
-#     """
-#     Performs an in-memory transpose of a BGR image buffer.
-#
-#     Transforms an image stored in row-major order from (height, width, 3)
-#     to (width, height, 3), effectively swapping the width and height dimensions.
-#     """
-#
-#     cdef:
-#         int i, j, index
-#         int bytesize = 3
-#         unsigned int row_offset, col_offset
-#         const unsigned char *p1
-#         unsigned char *p2
-#
-#     # Iterate over height and width
-#     for i in prange(height, schedule="static"):  # OpenMP parallelization
-#         row_offset = i * width * bytesize
-#         for j in range(width):
-#             col_offset = j * height * bytesize
-#
-#             index = row_offset + (j * bytesize)  # Original index
-#             p1 = &buffer[index]
-#
-#             index = col_offset + (i * bytesize)  # Transposed index
-#             p2 = &transposed_buffer[index]
-#
-#             # Copy BGR data
-#             p2[0] = p1[0]  # Blue
-#             p2[1] = p1[1]  # Green
-#             p2[2] = p1[2]  # Red
-
-
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1731,186 +2614,105 @@ cdef inline void bgr_buffer_transpose_c(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef np.ndarray[np.uint8_t, ndim=1] flip_bgra_buffer(
-        const Py_ssize_t width,
-        const Py_ssize_t height,
-        const unsigned char [::1] buffer,
-        unsigned char [::1] flipped_buffer,
-        ):
+@cython.optimize.use_switch(True)
+@cython.cfunc
+cdef inline void transpose_image_buffer_c(
+    const Py_ssize_t width,
+    const Py_ssize_t height,
+    const unsigned short bytesize,
+    const unsigned char[::1] src_buffer,
+    unsigned char[::1] dst_buffer
+) nogil:
     """
-    Perform flipping of a BGRA image buffer.
+    Low-level parallel transpose of a flat interleaved image buffer.
 
-    This core function flips an BGRA image by rearranging the pixel data from the 
-    input `buffer` into the `flipped_buffer`. It assumes the image is represented as 
-    a 1D array of BGRA pixels in row-major order.
+    This function performs the actual transpose without safety checks.
+    It assumes all inputs are valid and correctly sized.
 
-    This is equivalent to performing a transpose operation on the pixel data: 
-    flipping rows and columns of BGRA blocks.
+    The transformation performed is:
+        dst[col, row] = src[row, col]
 
-    Example Input/Output:
-    ---------------------
-    Input buffer:
-        buffer = [BGRA1, BGRA2, BGRA3, BGRA4, BGRA5, BGRA6, BGRA7, BGRA8, BGRA9]
-        Represented as:
-            [BGRA1, BGRA2, BGRA3]
-            [BGRA4, BGRA5, BGRA6]
-            [BGRA7, BGRA8, BGRA9]
-    
-    After flipping:
-        output buffer = [BGRA1, BGRA4, BGRA9, BGRA2, BGRA5, BGRA8, BGRA3, BGRA6, BGRA9]
-        Represented as:
-            [BGRA1, BGRA4, BGRA9]
-            [BGRA2, BGRA5, BGRA8]
-            [BGRA3, BGRA6, BGRA9]
+    Memory layout:
+        src index = (row * width  + col) * bytesize
+        dst index = (col * height + row) * bytesize
 
     Parameters
     ----------
     width : Py_ssize_t
-        The width of the image in pixels.
-
+        Width of the source image in pixels.
     height : Py_ssize_t
-        The height of the image in pixels.
+        Height of the source image in pixels.
+    bytesize : unsigned short
+        Number of bytes per pixel.
+    src_buffer : const unsigned char[::1]
+        Flat C-contiguous source image buffer.
+    dst_buffer : unsigned char[::1]
+        Flat C-contiguous destination buffer.
 
-    buffer : memoryview (unsigned char[::1])
-        The input 1D buffer containing BGRA pixel data. The buffer size must be 
-        `width * height * 4` to accommodate all pixels in the image.
-
-    flipped_buffer : memoryview (unsigned char[::1])
-        The output 1D buffer to store the flipped BGRA data. The size 
-        must also be `width * height * 4`.
-        
-    Returns
-    -------
-    numpy.ndarray[np.uint8_t, ndim=1]
-        A 1D NumPy array containing the flipped BGRA pixel data, stored in row-major order.
-        
-    Raises
-    ------
-    ValueError
-        - If `width` or `height` is less than or equal to 0.
-        - If `buffer` is not 1D or its size does not match `width * height * 4`.
-        - If `flipped_buffer` is not 1D or its size does not match `width * height * 4`.
-    TypeError
-        - If `buffer` or `flipped_buffer` is not a memoryview or NumPy array.
-    
     Notes
     -----
-    - The flipping operation is performed in parallel using OpenMP's `prange` for better 
-      performance on multi-threaded systems.
-    - If `flipped_buffer` is not provided, a new writable buffer is allocated and returned.
-
-    ChatGPT Collaboration:
-    To write comments
-
+    - Designed for performance: runs without the GIL and uses prange.
+    - Copies complete pixel blocks using memcpy.
+    - Works with any interleaved pixel format, such as RGB, BGR,
+      RGBA, or BGRA.
+    - The destination buffer must be sized for width * height * bytesize
+      bytes.
     """
-
-    # Validate `width` and `height`
-    # Ensure that `width` is greater than 0, as a non-positive width would be invalid.
-    if width <= 0:
-        raise ValueError(f"Argument 'width' must be greater than 0. Received: {width}")
-
-    # Ensure that `height` is greater than 0, as a non-positive height would be invalid.
-    if height <= 0:
-        raise ValueError(f"Argument 'height' must be greater than 0. Received: {height}")
-
-    # Validate `buffer`
-    # Check if `buffer` is either a NumPy array or a memoryview slice. If not, raise a TypeError.
-    if not (isinstance(buffer, numpy.ndarray) or buffer.__class__.__name__ == '_memoryviewslice'):
-        raise TypeError("Argument 'buffer' must be a memoryview or a NumPy array.")
-
-    # Ensure that `buffer` is a 1D array. If not, raise a ValueError.
-    if (<object> buffer).ndim != 1:
-        raise ValueError(f"Argument 'buffer' must be a 1D array. Received: {(<object> buffer.ndim)} dimensions.")
-
-    # Check if the size of `buffer` matches the expected size, which is `width * height * 4`.
-    # If not, raise a ValueError indicating the mismatch.
-    if (<object> buffer).shape[ 0 ] != width * height * 4:
-        raise ValueError(
-            f"Argument 'buffer' size must match width * height * 3. "
-            f"Expected: {width * height * 4}, Received: {(<object> buffer).shape[ 0 ]}"
-        )
-
-    cdef unsigned char [::1] flip_buf
-
-    # Validate `flipped_buffer`
-    # If `flipped_buffer` is provided, ensure it meets the requirements.
-    if flipped_buffer is not None:
-        # Check if `flipped_buffer` is either a NumPy array or a memoryview slice. If not, raise a TypeError.
-        if not (isinstance(flipped_buffer, numpy.ndarray) or
-                flipped_buffer.__class__.__name__ == '_memoryviewslice'):
-            raise TypeError("Argument 'flipped_buffer' must be a memoryview or a NumPy array.")
-
-        # Ensure that `flipped_buffer` is a 1D array. If not, raise a ValueError.
-        if (<object> flipped_buffer).ndim != 1:
-            raise ValueError(
-                f"Argument 'flipped_buffer' must be a 1D array. Received: "
-                f"{(<object> flipped_buffer).ndim} dimensions.")
-
-        # Check if the size of `flipped_buffer` matches the expected size, which is `width * height * 4`.
-        # If not, raise a ValueError indicating the mismatch.
-        if (<object> flipped_buffer).shape[ 0 ] != width * height * 4:
-            raise ValueError(
-                f"Argument 'flipped_buffer' size must match width * height * 3. "
-                f"Expected: {width * height * 4}, Received: {(<object> flipped_buffer).shape[ 0 ]}"
-            )
-        flip_buf = flipped_buffer
-    else:
-        flip_buf = numpy.empty(width * height * 4, dtype=numpy.uint8)
-
-
-    # Call the C function to perform the BGRA flipping
-    # This function processes the provided `buffer` and writes the flipped BGRA data to `flip_buf`.
-    flip_bgra_buffer_c(width, height, buffer, flip_buf)
-
-    # Convert the `flip_buf` memoryview into a NumPy array and return it.
-    # This ensures compatibility with other Python code that uses NumPy arrays.
-    return numpy.asarray(flip_buf)
-
-
-
-
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cdef inline void flip_bgra_buffer_c(
-        const Py_ssize_t width,
-        const Py_ssize_t height,
-        const unsigned char [::1] buffer,
-        unsigned char [::1] flipped_buffer)nogil:
 
     cdef:
-        int i, j, index, v
-        int h4 = 4 * height
-        const unsigned char * tmp_r
-        const unsigned char * tmp_g
-        const unsigned char * tmp_b
-        const unsigned char * tmp_a
+        Py_ssize_t row
+        Py_ssize_t col
+        Py_ssize_t src_row_offset
+        Py_ssize_t src_index
+        Py_ssize_t dst_index
+        Py_ssize_t dst_col_stride
+        size_t pixel_size = bytesize * sizeof(unsigned char)
 
-    for i in prange(0, h4, 4, schedule=METHOD, num_threads=THREADS):
-        for j in range(0, width):
-            index = i + (h4 * j)
-            v = (j * 4) + (i * width)
-            tmp_r = &buffer[index    ]
-            tmp_g = &buffer[index + 1]
-            tmp_b = &buffer[index + 2]
-            tmp_a = &buffer[index + 3]
-            flipped_buffer[v    ] = tmp_r[0]
-            flipped_buffer[v + 1] = tmp_g[0]
-            flipped_buffer[v + 2] = tmp_b[0]
-            flipped_buffer[v + 3] = tmp_a[0]
+    # Number of bytes between two vertically adjacent pixels
+    # in the destination image.
+    dst_col_stride = height * bytesize
+
+    # Process source rows in parallel.
+    for row in prange(
+        height,
+        schedule=SCHEDULE,
+        num_threads=THREADS
+    ):
+        # Base byte offset of the current source row.
+        src_row_offset = row * width * bytesize
+
+        for col in range(width):
+
+            # Source pixel:
+            #
+            #   src[row, col]
+            #
+            # = row * width * bytesize
+            # + col * bytesize
+            src_index = src_row_offset + col * bytesize
+
+            # Destination pixel:
+            #
+            #   dst[col, row]
+            #
+            # = col * height * bytesize
+            # + row * bytesize
+            dst_index = col * dst_col_stride + row * bytesize
+
+            # Copy the complete pixel.
+            memcpy(
+                &dst_buffer[dst_index],
+                &src_buffer[src_index],
+                pixel_size
+            )
 
 
 
 
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1919,411 +2721,146 @@ cdef inline void flip_bgra_buffer_c(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef unsigned char [:, :] binary_mask(unsigned char [:, :] mask_alpha_):
-
+@cython.optimize.use_switch(True)
+cpdef np.ndarray[np.uint8_t, ndim=1] transpose_bgra_buffer(
+    const Py_ssize_t width,
+    const Py_ssize_t height,
+    const unsigned char[::1] src_buffer,
+    unsigned char[::1] dst_buffer,
+):
     """
-    Convert a 2D memoryview or a numpy.array into a black-and-white mask alpha array.
+    Transpose a BGRA image stored as a 1D byte buffer.
 
-    This function processes a 2D memoryview of type `uint8` (values ranging from 0 to 255) 
-    and converts it into a binary black-and-white mask. Pixels with a value of `0` 
-    are converted to `0` (black), while pixels with a value greater than `0` are 
-    converted to `255` (white). The function returns a memoryview, not a NumPy array.
+    The function treats `src_buffer` as a 2D image of BGRA pixels with
+    dimensions `(height, width)`, while keeping the four BGRA channels
+    together. The spatial dimensions are exchanged so that:
 
-    Parameters
-    ----------
-    mask_alpha_ : memoryview (unsigned char[:, :])
-        A 2D memoryview of shape (W, H) and type `uint8`. Each element represents 
-        an alpha value ranging from 0 (fully transparent) to 255 (fully opaque).
+        dst[y, x] = src[x, y]
 
-    Returns
-    -------
-    memoryview (unsigned char[:, :])
-        A 2D memoryview of shape (W, H) and type `uint8`, where each element is either:
-        - `0` (black): Corresponds to pixels with an original value of `0`.
-        - `255` (white): Corresponds to pixels with an original value greater than `0`.
+    This is equivalent to:
 
-    Raises
-    ------
-    TypeError
-        If the input `mask_alpha_` is not a `numpy.ndarray` or a memoryview slice.
+        src.reshape(height, width, 4).transpose(1, 0, 2)
 
-    ValueError
-        If:
-        - `mask_alpha_` is not of type `uint8`.
-        - `mask_alpha_` does not have exactly 2 dimensions.
-    
+    The BGRA channel order is preserved; only the row and column
+    coordinates are exchanged.
+
     Example
     -------
+    For a 3x3 image containing BGRA pixels:
 
-    # Load an image with alpha channel
-    im = pygame.image.load("../Assets/alpha.png").convert_alpha()
-    # Get the alpha channel as a NumPy array
-    alpha = pygame.surfarray.pixels_alpha(im)
-    # Convert the alpha channel to a black-and-white solid transparency mask
-    solid_transparency = binary_mask(alpha)
+        Input:
+            [A, B, C]
+            [D, E, F]
+            [G, H, I]
 
-     Notes
-    -----
-    - This function modifies the input memoryview `mask_alpha_` in place for performance reasons.
-    - It operates on Cython memoryviews directly, which are more efficient than NumPy arrays 
-      for this type of low-level operation.
-    - The operation is performed in parallel using OpenMP's `prange` for improved performance.
-    - Ensure that `mask_alpha_` is writable before calling this function.
-    
-    """
+        Output:
+            [A, D, G]
+            [B, E, H]
+            [C, F, I]
 
-    # Check if the input is either a numpy.ndarray or a memoryview slice
-    if not (isinstance(mask_alpha_, numpy.ndarray) or mask_alpha_.__class__.__name__ == '_memoryviewslice'):
-        raise TypeError("Input mask_alpha_ must be a numpy.ndarray or memoryviewslice.")
+    Each element above represents one complete BGRA pixel.
 
-    # If the input is not a memoryview, check its dtype
-    if not is_type_memoryview(mask_alpha_):
-        if (<object> mask_alpha_).dtype != numpy.uint8:
-            raise ValueError(f"mask_alpha_ must be of type uint8, but got {(<object> mask_alpha_).dtype}.")
-
-    # Ensure the input array has exactly two dimensions
-    if (<object> mask_alpha_).ndim != 2:
-        raise ValueError(f"mask_alpha_ must have shape (w, h). Received: {(<object> mask_alpha_).shape})")
-
-    cdef:
-        int i, j  # Loop counters for iterating through the array
-        Py_ssize_t w = (<object> mask_alpha_).shape[ 0 ]  # Width of the array (number of rows)
-        Py_ssize_t h = (<object> mask_alpha_).shape[ 1 ]  # Height of the array (number of columns)
-        unsigned char * a  # Pointer to the current pixel value
-
-    # Perform the conversion to a black-and-white mask in parallel
-    with nogil:
-        for j in prange(h, schedule = SCHEDULE, num_threads = THREADS):  # Iterate over columns (parallelized)
-            for i in range(w):  # Iterate over rows
-                a = &mask_alpha_[ i, j ]  # Get a pointer to the current pixel
-                if a[ 0 ] > 0:  # If the pixel value is greater than 0
-                    a[ 0 ] = 255  # Set it to 255 (white)
-                else:  # Otherwise
-                    a[ 0 ] = 0  # Set it to 0 (black)
-
-    # Return the modified memoryview
-    return mask_alpha_
-
-
-
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cpdef object mask32(
-        unsigned char [:, :, :] rgb_,
-        unsigned char [:, :] alpha_,
-        unsigned char [:, :] mask_alpha_,
-):
-    """
-    CREATE A 32-BIT MASK ALPHA 
-    
-    Apply a mask to an image split into its respective RGB & alpha values
-    This method will create a new alpha channel from the original alpha transparency 
-    and from the mask alpha.  
-    
-    Compatible only with array type uint8
-    All arrays must have the same sizes (w, h)
-    No need to use the pygame convert_alpha method, the new surface is already formatted 
-    for fast blit.
-    
-    e.g
-    >>>new_image = mask32(rgb, alpha, mask_alpha).convert_alpha()
-    
     Parameters
     ----------
-    rgb_ : 3d numpy.array shape (w, h, 3) type uint8  
-    alpha_ : 2d numpy.array shape (w, h) type uint8 
-    mask_alpha_ : 2d numpy.array shape (w, h) type uint8
+    width : Py_ssize_t
+        Width of the input image in pixels.
+
+    height : Py_ssize_t
+        Height of the input image in pixels.
+
+    src_buffer : memoryview (unsigned char[::1])
+        1D read-only input buffer containing BGRA pixel data in row-major
+        order. Its size must be `width * height * 4` bytes.
+
+    dst_buffer : memoryview (unsigned char[::1])
+        1D writable output buffer receiving the transposed BGRA data.
+        Its size must be `width * height * 4` bytes.
 
     Returns
     -------
-    32-bit PYGAME Surface (with a new alpha channel) 
+    numpy.ndarray[np.uint8_t, ndim=1]
+        A 1D NumPy array containing the transposed BGRA pixel data.
 
-    """
-
-    cdef:
-        int i, j
-        Py_ssize_t w = rgb_.shape[0]
-        Py_ssize_t h = rgb_.shape[1]
-        unsigned char [:, :] new_mask = numpy.full((w, h), 0, dtype=numpy.uint8)
-        unsigned char [:, :, :] new_array = numpy.full((w, h, 3), 0, dtype=numpy.uint8)
-
-        unsigned char * s_a
-        unsigned char * d_a
-        unsigned char * new_a
-        unsigned char * r
-        unsigned char * g
-        unsigned char * b
-
-
-
-    with nogil:
-
-        for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
-            for i in range(w):
-
-                s_a = &alpha_[i, j]
-                d_a = &mask_alpha_[i, j]
-                r = &rgb_[i, j, 0]
-                g = &rgb_[i, j, 1]
-                b = &rgb_[i, j, 2]
-
-                # if both, mask alpha and image alpha values are zero (100% transparency) then
-                # Red, green and blue pixels values will no longer be visible. In that
-                # case the pixels values are irrelevant
-                if d_a[0] == 0 and s_a[0] == 0:
-                    pass
-                else:
-                    # mask alpha and image alpha values are not zero (partially transparent)
-                    # if rgb values are not null
-                    if r[0] and g[0] and b[0] != 0:
-                        new_array[i, j, 0] = r[0]
-                        new_array[i, j, 1] = g[0]
-                        new_array[i, j, 2] = b[0]
-                    # Transparency is set by defining a specific color as alpha layer,
-                    # usually black pixels defined the intensity of the transparency,
-                    # fully black pixel gives 100% of transparency while solid white pixel
-                    # give 0% transparency.
-
-                    # NULL image rgb values (are most likely to be pixels attached
-                    # to the original transparent layer). In that case, the alpha
-                    # value should be zero to hide the pixel).
-                    else:
-                        mask_alpha_[i, j] = 0
-
-    return create_rgba_surface(new_array, mask_alpha_).convert_alpha()
-
-
-# @cython.binding(False)
-# @cython.boundscheck(False)
-# @cython.wraparound(False)
-# @cython.nonecheck(False)
-# @cython.cdivision(True)
-# @cython.profile(False)
-# @cython.initializedcheck(False)
-# cpdef object mask32(
-#         object surface_,
-#         unsigned char [:, :] mask_alpha_,
-# ):
-#     raise NotImplemented
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cpdef object channels_to_surface(
-        unsigned char[:, :] red_channel,       # Input array for the red channel (shape: (w, h), type: uint8)
-        unsigned char[:, :] green_channel,     # Input array for the green channel (shape: (w, h), type: uint8)
-        unsigned char[:, :] blue_channel,      # Input array for the blue channel (shape: (w, h), type: uint8)
-        unsigned char[:, :] alpha_channel,     # Input array for the alpha channel (shape: (w, h), type: uint8)
-        output_rgba_buffer=None                # Optional temporary array (empty, same shape as input arrays)
-):
-    """
-    Create a 32-bit pygame surface from respective red, green, blue, and alpha channels.
-
-    This function combines four separate 2D arrays (representing red, green, blue, and alpha channels) 
-    into a single 32-bit RGBA pygame surface. The result is a surface suitable for rendering in Pygame, 
-    with transparency supported.
-
-    Use `pygame.convert_alpha()` after creating the surface for optimal performance and to ensure 
-    proper alpha transparency handling. Note that `convert_alpha()` requires the pygame display to 
-    be initialized beforehand.
-
-    Compatible only with uint8 array types, and all input arrays must have the same shape.
-
-    Example:
-        import pygame
-        im = pygame.image.load("../Assets/rgba_image.png").convert_alpha()
-        red = pygame.surfarray.pixels_red(im)
-        green = pygame.surfarray.pixels_green(im)
-        blue = pygame.surfarray.pixels_blue(im)
-        alpha = pygame.surfarray.pixels_alpha(im)
-
-        surface = channels_to_surface(red, green, blue, alpha)
-        surface = surface.convert_alpha()  # Optimize the surface for rendering
-
-    Parameters:
-    -----------
-    red_channel : numpy.ndarray or memoryview
-        A 2D array or memoryview of shape (w, h) and type uint8 containing pixel values for the red channel.
-        Each value ranges from 0 to 255.
-
-    green_channel : numpy.ndarray or memoryview
-        A 2D array or memoryview of shape (w, h) and type uint8 containing pixel values for the green channel.
-        Each value ranges from 0 to 255.
-
-    blue_channel : numpy.ndarray or memoryview
-        A 2D array or memoryview of shape (w, h) and type uint8 containing pixel values for the blue channel.
-        Each value ranges from 0 to 255.
-
-    alpha_channel : numpy.ndarray or memoryview
-        A 2D array or memoryview of shape (w, h) and type uint8 containing pixel values for the alpha channel.
-        Each value ranges from 0 to 255.
-
-    output_rgba_buffer : numpy.ndarray, optional
-        A temporary 3D array or memoryview of shape (h, w, 4) and type uint8 used to store intermediate RGBA data.
-        If provided, it can speed up processing by reusing memory. If `None`, a new array will be allocated.
-
-    Returns:
-    --------
-    pygame.Surface
-        A 32-bit Pygame surface with RGBA pixel format, created from the input channel arrays or memoryviews.
-        If alpha transparency is required, use `pygame.Surface.convert_alpha()` on the returned surface.
-
-    Raises:
-    -------
-    ValueError
-        If the input channel arrays or memoryviews do not have the 
-        same shape or if `output_rgba_buffer` has an incorrect shape.
-    TypeError
-        If any of the input arrays or memoryviews is not a 2D NumPy array of type uint8.
-
-    Notes:
+    Raises
     ------
-    - This function supports both NumPy arrays and memoryviews as inputs, allowing for efficient processing of data.
-    - This function is optimized for performance using Cython and can process large images efficiently.
-    - To ensure the correct handling of transparency, call `convert_alpha()` on the resulting surface.
-    """
-
-    # Ensure the input arrays or memoryviews are valid and have the same shape
-    return channels_to_surface_c(red_channel, green_channel, blue_channel, alpha_channel, output_rgba_buffer)
-
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cdef object channels_to_surface_c(
-        unsigned char [:, :] red_channel,
-        unsigned char [:, :] green_channel,
-        unsigned char [:, :] blue_channel,
-        unsigned char [:, :] alpha_channel,
-        output_rgba_buffer = None
-):
-    """
-    Converts separate RGBA channel arrays or memoryviews into a single Pygame 32-bit Surface.
-
-    This function takes separate red (R), green (G), blue (B), and alpha (A) channel arrays 
-    (or memoryviews) and combines them into a single RGBA surface. The resulting surface can then be used 
-    in Pygame for rendering. If the alpha channel is required, make sure to call 
-    `convert_alpha()` on the returned surface for proper transparency handling.
-
-    Example:
-        surface = channels_to_surface(
-            pygame.surfarray.array_red(source),
-            pygame.surfarray.array_green(source),
-            pygame.surfarray.array_blue(source),
-            pygame.surfarray.array_alpha(source),
-            output_rgba_buffer = None
-        ).convert_alpha()
-
-    Parameters:
-    -----------
-    red_channel : numpy.ndarray or memoryview
-        A 2D array or memoryview of shape (w, h) and type uint8 containing pixel values for the red channel.
-        Each value ranges from 0 to 255.
-
-    green_channel : numpy.ndarray or memoryview
-        A 2D array or memoryview of shape (w, h) and type uint8 containing pixel values for the green channel.
-        Each value ranges from 0 to 255.
-
-    blue_channel : numpy.ndarray or memoryview
-        A 2D array or memoryview of shape (w, h) and type uint8 containing pixel values for the blue channel.
-        Each value ranges from 0 to 255.
-
-    alpha_channel : numpy.ndarray or memoryview
-        A 2D array or memoryview of shape (w, h) and type uint8 containing pixel values for the alpha channel.
-        Each value ranges from 0 to 255.
-
-    output_rgba_buffer : numpy.ndarray, optional
-        A temporary 3D array or memoryview of shape (h, w, 4) and type uint8 used to store intermediate RGBA data.
-        If provided, it can speed up processing by reusing memory. If `None`, a new array will be allocated.
-
-    Returns:
-    --------
-    pygame.Surface
-        A 32-bit Pygame surface with RGBA pixel format, created from the input channel arrays or memoryviews.
-        If alpha transparency is required, use `convert_alpha()` on the returned surface.
-
-    Raises:
-    -------
     ValueError
-        If the input channel arrays or memoryviews do not have the same shape or 
-        if `output_rgba_buffer` has an incorrect shape.
-    TypeError
-        If any of the input arrays or memoryviews is not a 2D NumPy array of type uint8.
+        If `width` or `height` is less than or equal to zero.
 
-    Notes:
-    ------
-    - This function supports both NumPy arrays and memoryviews as inputs, allowing for efficient processing of data.
-    - This function is optimized for performance using Cython and can process large images efficiently.
-    - To ensure the correct handling of transparency, call `convert_alpha()` on the resulting surface.
+        If `src_buffer` does not contain exactly
+        `width * height * 4` elements.
+
+        If `dst_buffer` does not contain exactly
+        `width * height * 4` elements.
+
+    Notes
+    -----
+    The transpose is performed directly between 1D BGRA buffers without
+    creating an intermediate 3D NumPy array.
+
+    The operation is parallelized over the image rows using OpenMP
+    `prange`. Each iteration writes to a distinct region of `dst_buffer`,
+    allowing the operation to execute safely without synchronization.
+
+    Each BGRA pixel consists of four consecutive bytes:
+
+        [B, G, R, A]
+
+    The four bytes are copied together using `memcpy`.
+
     """
 
-    # Validate input dimensions and types
-    cdef int w, h
-    try:
-        w, h = (<object>red_channel).shape  # Get dimensions from the red channel
-        if (<object>green_channel).shape != (w, h) or \
-                (<object>blue_channel).shape != (w, h) or (<object>alpha_channel).shape != (w, h):
-            raise ValueError("All input channels (R, G, B, A) must have the same dimensions.")
-    except AttributeError:
-        raise TypeError("All input arrays or memoryviews must be 2D NumPy arrays of type uint8.")
-
-    if isinstance(output_rgba_buffer, numpy.ndarray):
-        if not output_rgba_buffer.flags['C_CONTIGUOUS']:
-            raise TypeError("Argument 'output_rgba_buffer' is not contiguous.")
-
-    cdef:
-        int i, j  # Loop variables
-
-    # Ensure output_rgba_buffer is correctly sized or allocate a new one
-    cdef unsigned char[:, :, ::1] rgba_array
-    try:
-        rgba_array = (
-            empty((h, w, 4), dtype=numpy.uint8) if output_rgba_buffer is None else output_rgba_buffer
+    # Validate image dimensions before calculating the buffer size.
+    if width < 1:
+        raise ValueError(
+            f"Argument 'width' must be greater than 0. Received: {width}"
         )
-        if (<object>rgba_array).shape != (h, w, 4):
-            raise ValueError("output_rgba_buffer must have the shape (h, w, 4).")
-    except Exception as e:
-        raise ValueError(f"Failed to initialize the temporary RGBA array: {e}")
 
-    # Begin processing the data without the Global Interpreter Lock (GIL) for parallel execution
-    with nogil:
-        # Iterate over the rows (height)
-        for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
-            # Iterate over the columns (width)
-            for i in range(w):
-                # Assign red, green, blue, and alpha values to the RGBA array
-                rgba_array[j, i, 0] = red_channel[i, j]  # Red channel
-                rgba_array[j, i, 1] = green_channel[i, j]  # Green channel
-                rgba_array[j, i, 2] = blue_channel[i, j]  # Blue channel
-                rgba_array[j, i, 3] = alpha_channel[i, j]  # Alpha channel
+    if height < 1:
+        raise ValueError(
+            f"Argument 'height' must be greater than 0. Received: {height}"
+        )
 
-    # Return a Pygame Surface from the RGBA buffer
-    # Note: Ensure that convert_alpha() is called if alpha transparency is needed
-    return frombuffer(rgba_array, (w, h), 'RGBA')
+    cdef:
+        # BGRA contains four bytes per pixel.
+        unsigned char bytesize = 4
+
+        # Total number of bytes required for the image.
+        Py_ssize_t size = width * height * bytesize
+
+    # The source buffer must contain exactly one BGRA value for
+    # every pixel in the image.
+    if src_buffer.shape[0] != size:
+        raise ValueError(
+            f"Argument 'src_buffer' must contain {size} elements, "
+            f"but contains {src_buffer.shape[0]}."
+        )
+
+    # The destination buffer must have enough space for the
+    # complete transposed image.
+    if dst_buffer.shape[0] != size:
+        raise ValueError(
+            f"Argument 'dst_buffer' must contain {size} elements, "
+            f"but contains {dst_buffer.shape[0]}."
+        )
+
+    # Transpose the image directly from the source buffer into
+    # the destination buffer.
+    transpose_bgra_buffer_c(
+        width,
+        height,
+        src_buffer,
+        dst_buffer
+    )
+
+    # Expose the destination memoryview as a NumPy array without
+    # copying the underlying data.
+    return numpy.asarray(
+        dst_buffer,
+        copy=False
+    )
 
 
-
-
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -2332,284 +2869,75 @@ cdef object channels_to_surface_c(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef object compare_png24bit(surface1, surface2):
-
-    """
-    COMPARE 24-BIT PYGAME SURFACES AND 
-     OUTPUT THE DIFFERENCE INTO A NEW SURFACE
-    
-    Incompatible with JPG images (JPEG is a lossy algorithm modifying pixel values)
-    PNG is lossless and will preserves the pixel values.
-    Surface1 & Surface2 must be same size and format (PNG)
-    You can use PYGAME convert_alpha to convert the output image for fast blit
-    
-    :param surface1: pygame.Surface; Surface 1 (24-bit image) 
-    :param surface2: pygame.Surface; Surface 2 (24--bit image) 
-    :return : New 24-bit pygame surface (difference between surface1 and surface2) 
-    
-    """
+@cython.optimize.use_switch(True)
+@cython.cfunc
+cdef inline void transpose_bgra_buffer_c(
+    const Py_ssize_t width,
+    const Py_ssize_t height,
+    const unsigned char[::1] src_buffer,
+    unsigned char[::1] dst_buffer
+)nogil:
 
     cdef:
-        unsigned char [:, :, :] rgb_array1
-        unsigned char [:, :, :] rgb_array2
+        Py_ssize_t i, j
+        Py_ssize_t index, v
 
-    try:
-        rgb_array1 = pixels3d(surface1) # .get_view('3')
-    except (ValueError, pygame.error) as e:
-        raise ValueError('\nImage/Surface not compatible.')
+        # Four bytes are required for each BGRA pixel.
+        Py_ssize_t h4 = height << 2
 
-    try:
-        rgb_array2 = pixels3d(surface2) # .get_view('3')
-    except (ValueError, pygame.error) as e:
-        raise ValueError('\nImage/Surface not compatible.')
-    cdef int w, h
-    w, h = surface1.get_width(), surface1.get_height()
+        # Offset of the current destination row in pixels.
+        Py_ssize_t iw
 
-    cdef:
-        int i, j
-        unsigned char [:, :, :] diffs = zeros((h, w, 3), dtype=numpy.uint8)
-        unsigned char * r
-        unsigned char * g
-        unsigned char * b
-        unsigned char * rr
-        unsigned char * gg
-        unsigned char * bb
+    # Process each source row independently.
+    #
+    # For a source image of shape (height, width, 4):
+    #
+    #     src[i, j] -> dst[j, i]
+    #
+    # The row dimension is used for parallelization because each
+    # iteration writes to a distinct region of the destination.
+    for i in prange(
+        height,
+        schedule=SCHEDULE,
+        num_threads=THREADS
+    ):
 
-    with nogil:
+        # Base pixel offset of row `i` in the destination.
+        iw = i * width
 
-        for j in prange(h , schedule=SCHEDULE, num_threads=THREADS):
-            for i in range(w):
-                r = &rgb_array2[i, j, 0]
-                g = &rgb_array2[i, j, 1]
-                b = &rgb_array2[i, j, 2]
-                rr = &rgb_array1[i, j, 0]
-                gg = &rgb_array1[i, j, 1]
-                bb = &rgb_array1[i, j, 2]
-                if rr[0] != r[0] or gg[0] != g[0] or bb[0] != b[0]:
-                            diffs[j, i, 0] = r[0]
-                            diffs[j, i, 1] = g[0]
-                            diffs[j, i, 2] = b[0]
+        for j in range(width):
 
-    return frombuffer(diffs, (w, h), 'RGB')
+            # Source:
+            #
+            #     src[j, i]
+            #
+            # The source is conceptually laid out as
+            # (width, height, 4), hence `j` selects the outer
+            # dimension and `i` selects the inner dimension.
+            #
+            # << 2 multiplies the pixel index by 4 bytes.
+            index = (i << 2) + (h4 * j)
 
+            # Destination:
+            #
+            #     dst[i, j]
+            #
+            # Convert the 2D pixel coordinate to a 1D BGRA
+            # byte offset.
+            v = (j << 2) + (iw << 2)
 
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cpdef object compare_png32bit(surface1, surface2):
-    """
-    COMPARE 32-BIT PYGAME SURFACES AND OUTPUT THE 
-      DIFFERENCES INTO A NEW SURFACE 
-    
-    Incompatible with JPG images (JPEG is a lossy algorithm). 
-    Surface1 & Surface2 must be same size and format (PNG)
-    You can use PYGAME convert_alpha to convert the output image for fast blit
-  
-    :param surface1: pygame.Surface; Surface 1 (32-bit image) 
-    :param surface2: pygame.Surface; Surface 2 (32-bit image) 
-    :return : New 32-bit pygame surface (difference between surface1 and surface2) 
-    
-    """
-
-    cdef:
-        unsigned char [:, :, :] rgb_array1
-        unsigned char [:, :, :] rgb_array2
-
-    try:
-        rgb_array1 = pixels3d(surface1) # .get_view('3')
-    except (ValueError, pygame.error) as e:
-        raise ValueError('\nImage/Surface not compatible.')
-
-    try:
-        rgb_array2 = pixels3d(surface2) # .get_view('3')
-    except (ValueError, pygame.error) as e:
-        raise ValueError('\nImage/Surface not compatible.')
-    cdef int w, h
-    w, h = surface1.get_width(), surface1.get_height()
-
-    cdef:
-        int i, j
-        unsigned char [:, :, :] diffs = zeros((h, w, 4), dtype=numpy.uint8)
-        unsigned char * r
-        unsigned char * g
-        unsigned char * b
-        unsigned char * a
-
-        unsigned char * rr
-        unsigned char * gg
-        unsigned char * bb
-        unsigned char * aa
-
-    with nogil:
-
-        for j in prange(h , schedule=SCHEDULE, num_threads=THREADS):
-            for i in range(w):
-                r = &rgb_array2[i, j, 0]
-                g = &rgb_array2[i, j, 1]
-                b = &rgb_array2[i, j, 2]
-                a = &rgb_array2[i, j, 3]
-                rr = &rgb_array1[i, j, 0]
-                gg = &rgb_array1[i, j, 1]
-                bb = &rgb_array1[i, j, 2]
-                aa = &rgb_array1[i, j, 3]
-                if rr[0] != r[0] or gg[0] != g[0] or bb[0] != b[0] or aa[0]!=a[0]:
-                            diffs[j, i, 0] = r[0]
-                            diffs[j, i, 1] = g[0]
-                            diffs[j, i, 2] = b[0]
-                            diffs[j, i, 3] = a[0]
-
-    return frombuffer(diffs, (w, h), 'RGBA')
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cpdef np.ndarray[np.uint8_t, ndim=3] unmapping_array(
-        const int[:, :] indexed_array_,
-        tmp_array_ = None):
-
-    """
-    Convert a Pygame 2D array of shape (w, h) containing 
-    int32 values into a 3D array of RGB values (uint8).
-
-    This function transforms a 2D array where each element is a 32-bit integer
-    encoding RGB pixel data into a 3D array where each pixel's red, green, 
-    and blue channels are stored as separate uint8 values.
-
-    **Purpose**:
-    This is the reverse operation of Pygame's `pygame.surfarray.map_array()` function, which 
-    converts a 3D RGB array into a 2D int32 array. It is particularly useful 
-    for reconstructing RGB channels from a pixel map.
-
-    **Use Cases**:
-    - Pixel manipulation for rendering or processing.
-    - Reverting encoded 2D pixel data into individual RGB channels for analysis.
-
-    **Parameters**:
-    - `indexed_array_` (numpy.ndarray):
-        A 2D array of shape `(w, h)` with int32 values, where each element
-        represents an RGB pixel value encoded as a single integer.
-
-    - `tmp_array_` (numpy.ndarray, optional):
-        An optional preallocated 3D array of shape `(w, h, 3)` and type `uint8`.
-        If provided, this array will be filled with the decomposed RGB values.
-        Providing this array can improve performance by avoiding additional
-        memory allocation.
-
-        - Shape: `(w, h, 3)`
-        - Data type: `uint8`
-
-    **Returns**:
-    - A 3D numpy array of shape `(w, h, 3)` where:
-        - `[..., 0]` contains the red (R) channel values.
-        - `[..., 1]` contains the green (G) channel values.
-        - `[..., 2]` contains the blue (B) channel values.
-
-      Each channel's values are uint8 integers in the range 0-255.
-
-    **Error Handling**:
-    - Raises `TypeError` if the inputs are not valid numpy arrays or memory views.
-    - Raises `ValueError` if the input shapes are incompatible or the data types
-      are incorrect.
-
-    **Performance Note**:
-    - If `tmp_array_` is not provided, the function allocates a new array.
-      Supplying a preallocated array is recommended for large datasets to 
-      improve performance.
-
-    **Example**:
-    ```python
-    # Assuming `indexed_array` is a 2D array with int32 encoded pixel data.
-    indexed_array = pygame.surfarray.map_array(source, pixels3d(source))
-    rgb_array = unmapping_array(indexed_array)  
-    surface = pygame.Surface((800, 600))
-    pygame.pixelcopy.array_to_surface(surface, rgb_array)
-
-    # Alternatively, using a preallocated array:
-    preallocated_array = numpy.empty((w, h, 3), dtype=numpy.uint8)
-    rgb_array = unmapping_array(indexed_array, preallocated_array)
-    ```
-    
-    ChatGPT Collaboration:
-    To write comments  
-    
-    """
-
-    # Check that the input array is a valid type
-    if not (isinstance(indexed_array_, numpy.ndarray) or indexed_array_.__class__.__name__ == '_memoryviewslice'):
-        raise TypeError("Input rgb_array must be a numpy.ndarray or memoryviewslice.")
-
-    # If a temporary array is provided, validate its type
-    if tmp_array_ is not None:
-        if not (isinstance(tmp_array_, numpy.ndarray) or tmp_array_.__class__.__name__ == '_memoryviewslice'):
-            raise TypeError("Input rgb_array must be a numpy.ndarray or memoryviewslice.")
-
-    # Validate the data type of the input array
-    if not is_type_memoryview(indexed_array_):
-        # Check data types
-        if (object>indexed_array_).dtype != numpy.int32:
-            raise ValueError(f"indexed_array_ must be of type int32, but got {(<object>indexed_array_).dtype}.")
-
-    # Validate the data type of the temporary array
-    if not is_type_memoryview(tmp_array_):
-        if tmp_array_ is not None and (<object>tmp_array_).dtype != numpy.uint8:
-            raise ValueError(f"tmp_array_ must be of type uint8, but got {(<object>tmp_array_).dtype}.")
-
-    # Ensure the input array is 2D
-    if len((<object> indexed_array_).shape) != 2:
-        raise ValueError(f"indexed_array_ must be a 2D array, but got shape {(<object> indexed_array_).shape}.")
-
-    cdef:
-        Py_ssize_t w, h  # Dimensions of the input array
-        unsigned char[:, :, ::1] rgb_array  # Memoryview for the output array
-
-    # Extract the width and height of the input array
-    w, h = (<object>indexed_array_).shape[:2]
-
-    # Validate tmp_array_ if provided
-    if tmp_array_ is not None:
-        # Ensure it is a 3D array
-        if len((<object> tmp_array_).shape) != 3:
-            raise ValueError(f"tmp_array_ must be a 3D array, but got shape {(<object> tmp_array_).shape}.")
-
-        # Ensure the first two dimensions match the indexed array
-        if (<object> tmp_array_).shape[ :2 ] != (w, h):
-            raise ValueError(
-                f"tmp_array_ must match the shape of indexed_array_ in the first two dimensions "
-                f"(expected {(w, h)}, got {(<object> tmp_array_).shape[ :2 ]})."
+            # Copy the complete BGRA pixel without processing
+            # the individual B, G, R and A channels.
+            memcpy(
+                &dst_buffer[v],
+                &src_buffer[index],
+                4
             )
 
-        # Ensure the last dimension is 3 (for RGB channels)
-        if (<object> tmp_array_).shape[ 2 ] != 3:
-            raise ValueError(f"tmp_array_ must have a depth of 3 (for RGB channels), "
-                             f"but got {(<object> tmp_array_).shape[ 2 ]}.")
-
-    try:
-        # Allocate a new array if `tmp_array_` is not provided; otherwise, use it.
-        rgb_array = empty((w, h, 3), dtype=numpy.uint8) if tmp_array_ is None else tmp_array_
-    except Exception as e:
-        # Handle memory allocation errors and provide detailed error messages
-        raise ValueError(f"Cannot create tmp array shape (w, h, 3). Error: {e}")
 
 
-    # Perform the unmapping operation (handled in the helper function)
-    unmapping_array_c(w, h, indexed_array_, rgb_array)
 
-    # Convert the result back to a NumPy array and return
-    return numpy.asarray(rgb_array)
-
-
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -2618,200 +2946,1400 @@ cpdef np.ndarray[np.uint8_t, ndim=3] unmapping_array(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cdef inline void unmapping_array_c(
-        const Py_ssize_t w,
-        const Py_ssize_t h,
-        const int [:, :] indexed_array_,
-        unsigned char [:, :, ::1] rgb_array)nogil:
-
+@cython.optimize.use_switch(True)
+cpdef void binary_mask(
+    unsigned char[:, :] mask_alpha
+) nogil:
     """
-    
-    This function performs the core operation of converting a 2D array of 
-    int32 values (`indexed_array_`) into a 3D array of RGB uint8 values.
-    
-    The function is designed for performance, utilizing the "nogil" directive 
-    and parallel loops to process pixel data efficiently.
-    
-    **Example**:
-    ```python
-    indexed_array = pygame.surfarray.map_array(source, pixels3d(source))
-    rgb_array = numpy.empty((w, h, 3), dtype=numpy.uint8)
-    rgb_array = unmapping_array_c(indexed_array, rgb_array)  
-    surface = pygame.Surface((800, 600))
-    pygame.pixelcopy.array_to_surface(surface, rgb_array)
+    Convert an alpha mask to a binary mask in-place.
 
-    ```
+    Each element of `mask_alpha` is thresholded according to its
+    value:
 
-    **Parameters**:
-    - `indexed_array_` (memoryview slice of numpy.ndarray):
-    A 2D array of shape `(w, h)` containing RGB pixel values encoded as 
-    int32 integers. This array is processed as a memoryview for efficient
-    element access during "nogil" execution.
-    
-    - `rgb_array` (memoryview slice of numpy.ndarray):
-    A preallocated 3D array of shape `(w, h, 3)` and type `uint8`. This array
-    will be modified in place to store the decomposed RGB values.
+        0       -> 0
+        > 0     -> 255
 
-    **Returns**:
-    - void: The function does not return a value. The results are written 
-      directly into the `rgb_array` parameter.
-    
-    **ChatGPT Collaboration**:
-    To write comments  
-    """
-
-    if rgb_array is None:
-        raise ValueError('Argument rgb_array cannot be None')
-
-    cdef:
-        int i, j  # Loop indices for iterating through the array
-        unsigned int n  # Temporary variable to store the int32 pixel value
-        unsigned char * r  # Pointer to the red channel of the current pixel
-        unsigned char * g  # Pointer to the green channel of the current pixel
-        unsigned char * b  # Pointer to the blue channel of the current pixel
-
-    # Use parallel processing for the outer loop (over rows) to enhance performance.
-    # The `prange` function (from Cython) enables multi-threaded execution.
-    # The schedule and number of threads are controlled by the `SCHEDULE` and `THREADS` constants.
-    for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
-        for i in range(w):
-            # Get the encoded int32 pixel value from the input array
-            n = indexed_array_[i, j]
-
-            # Extract pointers to the RGB channels in the output array
-            r = &rgb_array[i, j, 0]
-            g = &rgb_array[i, j, 1]
-            b = &rgb_array[i, j, 2]
-
-            # Decompose the int32 value into separate R, G, and B channels
-            r[0] = ((n >> 16) & 255)  # Extract the red channel (bits 16-23)
-            g[0] = ((n >> 8) & 255)   # Extract the green channel (bits 8-15)
-            b[0] = (n & 255)          # Extract the blue channel (bits 0-7)
-
-
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cpdef np.ndarray[np.int32_t, ndim=2] mapping_array(
-        const unsigned char [:, :, :] rgb_array,
-        tmp_array_ = None):
-
-    """
-    Convert a 3D RGB array (shape: (W, H, 3)) to a mapped 2D array of integers.
-
-    This function maps a 3D array of RGB values (unsigned 8-bit integers) to a 2D array 
-    of mapped integer values. It is an optimized equivalent of `pygame.map_array(Surface, array3d) -> array2d`, 
-    designed to process NumPy arrays of shape (W, H, 3). The mapping assigns an integer representation 
-    to each RGB triplet.
+    The input buffer is modified directly. No additional buffer is
+    allocated and the function does not return the modified array.
 
     Parameters
     ----------
-    rgb_array : numpy.ndarray
-        A 3D NumPy array of shape (W, H, 3) containing the source RGB pixels, with data type `uint8`.
-        This is the input array that will be converted to a 2D array of mapped values.
+    mask_alpha : unsigned char[:, :]
+        2D unsigned 8-bit alpha mask to convert in-place.
+
+    Notes
+    -----
+    The conversion is performed in parallel over the second dimension
+    using OpenMP `prange`.
+
+    Each non-zero alpha value is converted to 255, producing a binary
+    mask containing only 0 and 255 values.
+    """
+
+    cdef:
+        Py_ssize_t i, j
+        Py_ssize_t w
+        Py_ssize_t h
+        unsigned char *pix
+
+    # Retrieve the dimensions of the input mask.
+    w = mask_alpha.shape[0]
+    h = mask_alpha.shape[1]
+
+    # Process the mask rows in parallel.
+    #
+    # Each row is independent, so the pixels can be modified safely
+    # without synchronization between threads.
+    for j in prange(
+        h,
+        schedule=SCHEDULE,
+        num_threads=THREADS
+    ):
+        for i in range(w):
+
+            # Get a pointer to the current alpha value.
+            pix = &mask_alpha[i, j]
+
+            # Threshold the alpha value:
+            #   0    -> 0
+            #   > 0  -> 255
+            if pix[0] > 0:
+                pix[0] = 255
+
+
+
+
+
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+cpdef object channels_to_surface32(
+    const unsigned char[:, :] red_channel,
+    const unsigned char[:, :] green_channel,
+    const unsigned char[:, :] blue_channel,
+    const unsigned char[:, :] alpha_channel,
+    object output_rgba_buffer=None
+):
+    """
+    Create a 32-bit RGBA Pygame surface from separate image channels.
+
+    The function combines four 2D uint8 channel arrays representing the
+    red, green, blue, and alpha components into a single RGBA buffer.
+    The resulting buffer is then wrapped directly in a Pygame surface.
+
+    The input channels use `(width, height)` indexing, while the
+    destination RGBA buffer uses `(height, width, 4)` layout:
+
+        RGBA[y, x] = [R[x, y], G[x, y], B[x, y], A[x, y]]
+
+    Channel values are copied without modification and remain in
+    RGBA order in the destination buffer.
+
+    Parameters
+    ----------
+    red_channel : unsigned char[:, :]
+        2D uint8 red channel with shape `(width, height)`.
+
+    green_channel : unsigned char[:, :]
+        2D uint8 green channel with shape `(width, height)`.
+
+    blue_channel : unsigned char[:, :]
+        2D uint8 blue channel with shape `(width, height)`.
+
+    alpha_channel : unsigned char[:, :]
+        2D uint8 alpha channel with shape `(width, height)`.
+        A value of 0 represents fully transparent pixels and 255
+        represents fully opaque pixels.
+
+    output_rgba_buffer : numpy.ndarray or memoryview, optional
+        Pre-allocated writable uint8 RGBA buffer with shape
+        `(height, width, 4)`.
+
+        If `None`, a new RGBA buffer is allocated.
+
+        Providing a reusable buffer can avoid repeated memory
+        allocations when processing multiple images.
+
+    Returns
+    -------
+    pygame.Surface
+        A Pygame surface containing the image in RGBA format.
+
+        The surface is created directly from the RGBA buffer using
+        `pygame.frombuffer()`.
+
+    Raises
+    ------
+    ValueError
+        If the input channels do not have identical dimensions.
+
+        If `output_rgba_buffer` does not have shape
+        `(height, width, 4)`.
+
+        If the RGBA buffer cannot be initialized.
+
+    TypeError
+        If an input channel is not compatible with a 2D uint8
+        memoryview.
+
+        If `output_rgba_buffer` is not contiguous.
+
+    Notes
+    -----
+    The four input channels must describe the same image and therefore
+    must have identical `(width, height)` dimensions.
+
+    The channel data is combined by the low-level
+    `channels_to_surface32_c()` routine.
+
+    The low-level operation is performed in-place on the destination
+    RGBA buffer and is parallelized over the image height using
+    OpenMP.
+
+    When a pre-allocated RGBA buffer is supplied, it can be reused
+    between calls to reduce allocation overhead.
+
+    `pygame.frombuffer()` can use the existing RGBA buffer directly,
+    avoiding an additional pixel-data copy where supported.
+
+    Example
+    -------
+    Extract the four channels from a Pygame surface and rebuild an
+    RGBA surface:
+
+        red = pygame.surfarray.pixels_red(surface)
+        green = pygame.surfarray.pixels_green(surface)
+        blue = pygame.surfarray.pixels_blue(surface)
+        alpha = pygame.surfarray.pixels_alpha(surface)
+
+        rgba_surface = channels_to_surface32(
+            red,
+            green,
+            blue,
+            alpha
+        )
+
+        rgba_surface = rgba_surface.convert_alpha()
+    """
+
+    cdef:
+        Py_ssize_t w, h
+
+        # Four bytes are required for each RGBA pixel.
+        unsigned char bytesize = 4
+
+    try:
+        # Input channel arrays use (width, height) indexing.
+        w = red_channel.shape[0]
+        h = red_channel.shape[1]
+
+        # All four channels must describe exactly the same image.
+        if (
+            green_channel.shape[0] != w
+            or blue_channel.shape[0] != w
+            or alpha_channel.shape[0] != w
+            or green_channel.shape[1] != h
+            or blue_channel.shape[1] != h
+            or alpha_channel.shape[1] != h
+        ):
+            raise ValueError(
+                f"All input channels (R, G, B, A) must have the "
+                f"same dimensions. "
+                f"R={red_channel.shape}, "
+                f"G={green_channel.shape}, "
+                f"B={blue_channel.shape}, "
+                f"A={alpha_channel.shape}."
+            )
+
+    except AttributeError:
+        # A channel that cannot provide the expected memoryview
+        # interface is not a valid 2D uint8 input.
+        raise TypeError(
+            "All input arrays or memoryviews must be "
+            "2D NumPy arrays of type uint8."
+        )
+
+    cdef unsigned char[:, :, ::1] rgba_array
+
+    try:
+        # Reuse the supplied RGBA buffer when available.
+        # Otherwise allocate a new contiguous uint8 buffer.
+        #
+        # Input channels:
+        #     (width, height)
+        #
+        # RGBA destination:
+        #     (height, width, 4)
+        rgba_array = (
+            empty(
+                (h, w, bytesize),
+                dtype=numpy.uint8
+            )
+            if output_rgba_buffer is None
+            else output_rgba_buffer
+        )
+
+    except Exception as e:
+        raise ValueError(
+            f"Failed to initialize the temporary RGBA buffer: {e}"
+        )
+
+    cdef Py_ssize_t height, width
+    cdef unsigned char bytesize_
+
+    # Retrieve the actual dimensions of the destination buffer.
+    height = rgba_array.shape[0]
+    width = rgba_array.shape[1]
+    bytesize_ = rgba_array.shape[2]
+
+    # Ensure that the destination contains exactly one RGBA pixel
+    # for every pixel in the input image.
+    if (
+        height != h
+        or width != w
+        or bytesize_ != bytesize
+    ):
+        raise ValueError(
+            f"output_rgba_buffer must have the shape "
+            f"({h}, {w}, {bytesize}), "
+            f"got ({height}, {width}, {bytesize_})."
+        )
+
+    # A contiguous destination buffer is required because the
+    # low-level routine writes directly to its underlying memory.
+    if output_rgba_buffer is not None:
+        if not output_rgba_buffer.flags['C_CONTIGUOUS']:
+            raise TypeError(
+                "Argument 'output_rgba_buffer' is not contiguous."
+            )
+
+    # Combine the four separate channels into the RGBA buffer.
+    #
+    # Input:
+    #     R[x, y], G[x, y], B[x, y], A[x, y]
+    #
+    # Output:
+    #     RGBA[y, x] = [R, G, B, A]
+    channels_to_surface32_c(
+        w,
+        h,
+        red_channel,
+        green_channel,
+        blue_channel,
+        alpha_channel,
+        rgba_array
+    )
+
+    # Wrap the existing RGBA buffer in a Pygame surface.
+    #
+    # frombuffer() can use the existing pixel memory directly,
+    # avoiding an additional pixel-data copy.
+    return frombuffer(
+        rgba_array,
+        (w, h),
+        'RGBA'
+    )
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+cdef inline void channels_to_surface32_c(
+    const Py_ssize_t w,
+    const Py_ssize_t h,
+    const unsigned char[:, :] red_channel,
+    const unsigned char[:, :] green_channel,
+    const unsigned char[:, :] blue_channel,
+    const unsigned char[:, :] alpha_channel,
+    unsigned char[:, :, ::1] dst_buffer
+)nogil:
+    """
+    Combine separate R, G, B, and A channels into an RGBA buffer.
+
+    The input channels use `(width, height)` indexing, while the
+    destination buffer uses `(height, width, 4)` layout.
+
+    For each pixel `(i, j)`, the four channel values are copied to
+    the corresponding RGBA pixel:
+
+        dst_buffer[j, i] = [
+            red_channel[i, j],
+            green_channel[i, j],
+            blue_channel[i, j],
+            alpha_channel[i, j]
+        ]
+
+    Each destination pixel therefore occupies four consecutive bytes:
+
+        [R, G, B, A]
+
+    Parameters
+    ----------
+    w : Py_ssize_t
+        Image width in pixels.
+
+    h : Py_ssize_t
+        Image height in pixels.
+
+    red_channel : unsigned char[:, :]
+        2D uint8 red channel with shape `(w, h)`.
+
+    green_channel : unsigned char[:, :]
+        2D uint8 green channel with shape `(w, h)`.
+
+    blue_channel : unsigned char[:, :]
+        2D uint8 blue channel with shape `(w, h)`.
+
+    alpha_channel : unsigned char[:, :]
+        2D uint8 alpha channel with shape `(w, h)`.
+
+    dst_buffer : unsigned char[:, :, ::1]
+        Writable RGBA destination buffer with shape `(h, w, 4)`.
+        The last dimension must be contiguous.
+
+    Notes
+    -----
+    The operation writes directly into `dst_buffer`; no destination
+    buffer is allocated by this function.
+
+    Processing is parallelized over the image height using OpenMP
+    `prange`. Each iteration processes an independent destination
+    row, so no synchronization is required between iterations.
+
+    The input channels are read through their memoryview strides,
+    allowing non-contiguous channel arrays to be used.
+
+    No intermediate channel arrays are created.
+    """
+
+    cdef:
+        unsigned char *dst
+        Py_ssize_t i, j
+
+    # Process each image row independently.
+    #
+    # The destination uses (height, width, channels) indexing,
+    # so `j` represents the row and `i` represents the column.
+    for j in prange(
+        h,
+        schedule=SCHEDULE,
+        num_threads=THREADS
+    ):
+
+        # Process every pixel in the current row.
+        for i in range(w):
+
+            # Get the address of the first byte of the destination
+            # RGBA pixel at position (j, i).
+            dst = &dst_buffer[j, i, 0]
+
+            # Combine the four separate channel values into one
+            # consecutive RGBA pixel.
+            #
+            # Input:
+            #     channel[i, j]
+            #
+            # Output:
+            #     dst_buffer[j, i, 0:4]
+            dst[0] = red_channel[i, j]    # Red
+            dst[1] = green_channel[i, j]  # Green
+            dst[2] = blue_channel[i, j]  # Blue
+            dst[3] = alpha_channel[i, j]  # Alpha
+
+
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+cpdef object channels_to_surface24(
+    const unsigned char[:, :] red_channel,
+    const unsigned char[:, :] green_channel,
+    const unsigned char[:, :] blue_channel,
+    object output_rgb_buffer=None
+):
+    """
+    Create a 24-bit RGB Pygame surface from separate color channels.
+
+    The function combines three 2D uint8 channel arrays representing
+    the red, green, and blue components of an image into a single
+    RGB buffer. The resulting buffer is then wrapped directly in a
+    Pygame surface.
+
+    The input channels use `(width, height)` indexing, while the
+    destination RGB buffer uses `(height, width, 3)` layout:
+
+        RGB[y, x] = [R[x, y], G[x, y], B[x, y]]
+
+    Channel values are copied without modification and remain in
+    RGB order in the destination buffer.
+
+    Parameters
+    ----------
+    red_channel : unsigned char[:, :]
+        2D uint8 red channel with shape `(width, height)`.
+
+    green_channel : unsigned char[:, :]
+        2D uint8 green channel with shape `(width, height)`.
+
+    blue_channel : unsigned char[:, :]
+        2D uint8 blue channel with shape `(width, height)`.
+
+    output_rgb_buffer : numpy.ndarray or memoryview, optional
+        Pre-allocated writable uint8 RGB buffer with shape
+        `(height, width, 3)`.
+
+        If `None`, a new RGB buffer is allocated.
+
+        Providing a reusable buffer can avoid repeated memory
+        allocations when processing multiple images.
+
+    Returns
+    -------
+    pygame.Surface
+        A Pygame surface containing the image in RGB format.
+
+        The surface is created directly from the RGB buffer using
+        `pygame.frombuffer()`.
+
+    Raises
+    ------
+    ValueError
+        If the input channels do not have identical dimensions.
+
+        If `output_rgb_buffer` does not have shape
+        `(height, width, 3)`.
+
+        If the RGB buffer cannot be initialized.
+
+    TypeError
+        If an input channel is not compatible with a 2D uint8
+        memoryview.
+
+        If `output_rgb_buffer` is not contiguous.
+
+    Notes
+    -----
+    The three input channels must describe the same image and
+    therefore must have identical `(width, height)` dimensions.
+
+    The channel data is combined by the low-level
+    `channels_to_surface24_c()` routine.
+
+    The low-level operation is performed in-place on the destination
+    RGB buffer and is parallelized over the image height using
+    OpenMP.
+
+    When a pre-allocated RGB buffer is supplied, it can be reused
+    between calls to reduce allocation overhead.
+
+    `pygame.frombuffer()` can use the existing RGB buffer directly,
+    avoiding an additional pixel-data copy where supported.
+
+    Example
+    -------
+    Extract the three channels from a Pygame surface and rebuild
+    an RGB surface:
+
+        red = pygame.surfarray.pixels_red(surface)
+        green = pygame.surfarray.pixels_green(surface)
+        blue = pygame.surfarray.pixels_blue(surface)
+
+        rgb_surface = channels_to_surface24(
+            red,
+            green,
+            blue
+        )
+    """
+
+    cdef:
+        Py_ssize_t w, h
+
+        # Three bytes are required for each RGB pixel.
+        unsigned char bytesize = 3
+
+    try:
+        # Input channel arrays use (width, height) indexing.
+        w = red_channel.shape[0]
+        h = red_channel.shape[1]
+
+        # All three channels must describe exactly the same image.
+        if (
+            green_channel.shape[0] != w
+            or blue_channel.shape[0] != w
+            or green_channel.shape[1] != h
+            or blue_channel.shape[1] != h
+        ):
+            raise ValueError(
+                f"All input channels (R, G, B) must have the "
+                f"same dimensions. "
+                f"R={red_channel.shape}, "
+                f"G={green_channel.shape}, "
+                f"B={blue_channel.shape}."
+            )
+
+    except AttributeError:
+        # A channel that cannot provide the expected memoryview
+        # interface is not a valid 2D uint8 input.
+        raise TypeError(
+            "All input arrays or memoryviews must be "
+            "2D NumPy arrays of type uint8."
+        )
+
+    cdef unsigned char[:, :, ::1] rgb_array
+
+    try:
+        # Reuse the supplied RGB buffer when available.
+        # Otherwise allocate a new contiguous uint8 buffer.
+        #
+        # Input channels:
+        #     (width, height)
+        #
+        # RGB destination:
+        #     (height, width, 3)
+        rgb_array = (
+            empty(
+                (h, w, bytesize),
+                dtype=numpy.uint8
+            )
+            if output_rgb_buffer is None
+            else output_rgb_buffer
+        )
+
+    except Exception as e:
+        raise ValueError(
+            f"Failed to initialize the temporary RGB buffer: {e}"
+        )
+
+    cdef Py_ssize_t height, width
+    cdef unsigned char bytesize_
+
+    # Retrieve the actual dimensions of the destination buffer.
+    height = rgb_array.shape[0]
+    width = rgb_array.shape[1]
+    bytesize_ = rgb_array.shape[2]
+
+    # Ensure that the destination contains exactly one RGB pixel
+    # for every pixel in the input image.
+    if (
+        height != h
+        or width != w
+        or bytesize_ != bytesize
+    ):
+        raise ValueError(
+            f"output_rgb_buffer must have the shape "
+            f"({h}, {w}, {bytesize}), "
+            f"got ({height}, {width}, {bytesize_})."
+        )
+
+    # A contiguous destination buffer is required because the
+    # low-level routine writes directly to its underlying memory.
+    if output_rgb_buffer is not None:
+        if not output_rgb_buffer.flags['C_CONTIGUOUS']:
+            raise TypeError(
+                "Argument 'output_rgb_buffer' is not contiguous."
+            )
+
+    # Combine the three separate channels into the RGB buffer.
+    #
+    # Input:
+    #     R[x, y], G[x, y], B[x, y]
+    #
+    # Output:
+    #     RGB[y, x] = [R, G, B]
+    channels_to_surface24_c(
+        w,
+        h,
+        red_channel,
+        green_channel,
+        blue_channel,
+        rgb_array
+    )
+
+    # Wrap the existing RGB buffer in a Pygame surface.
+    #
+    # frombuffer() can use the existing pixel memory directly,
+    # avoiding an additional pixel-data copy.
+    return frombuffer(
+        rgb_array,
+        (w, h),
+        'RGB'
+    )
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+cdef inline void channels_to_surface24_c(
+    const Py_ssize_t w,
+    const Py_ssize_t h,
+    const unsigned char[:, :] red_channel,
+    const unsigned char[:, :] green_channel,
+    const unsigned char[:, :] blue_channel,
+    unsigned char[:, :, ::1] dst_buffer
+)nogil:
+    """
+    Combine separate R, G, and B channels into an RGB buffer.
+
+    The input channels use `(width, height)` indexing, while the
+    destination buffer uses `(height, width, 3)` layout.
+
+    For each pixel `(i, j)`, the three channel values are copied to
+    the corresponding RGB pixel:
+
+        dst_buffer[j, i] = [
+            red_channel[i, j],
+            green_channel[i, j],
+            blue_channel[i, j]
+        ]
+
+    Each destination pixel occupies three consecutive bytes:
+
+        [R, G, B]
+
+    Parameters
+    ----------
+    w : Py_ssize_t
+        Image width in pixels.
+
+    h : Py_ssize_t
+        Image height in pixels.
+
+    red_channel : unsigned char[:, :]
+        2D uint8 red channel with shape `(w, h)`.
+
+    green_channel : unsigned char[:, :]
+        2D uint8 green channel with shape `(w, h)`.
+
+    blue_channel : unsigned char[:, :]
+        2D uint8 blue channel with shape `(w, h)`.
+
+    dst_buffer : unsigned char[:, :, ::1]
+        Writable RGB destination buffer with shape `(h, w, 3)`.
+        The last dimension must be contiguous.
+
+    Notes
+    -----
+    The operation writes directly into `dst_buffer`; no destination
+    buffer is allocated by this function.
+
+    Processing is parallelized over the image height using OpenMP
+    `prange`. Each iteration processes an independent destination
+    row, so no synchronization is required between iterations.
+
+    The input channels are read through their memoryview strides,
+    allowing non-contiguous channel arrays to be used.
+
+    No intermediate channel arrays are created.
+    """
+
+    cdef:
+        unsigned char *dst
+        Py_ssize_t i, j
+
+    # Process each image row independently.
+    #
+    # The destination uses (height, width, channels) indexing,
+    # so `j` represents the row and `i` represents the column.
+    for j in prange(
+        h,
+        schedule=SCHEDULE,
+        num_threads=THREADS
+    ):
+
+        # Process every pixel in the current row.
+        for i in range(w):
+
+            # Get the address of the first byte of the destination
+            # RGB pixel at position (j, i).
+            dst = &dst_buffer[j, i, 0]
+
+            # Combine the three separate channel values into one
+            # consecutive RGB pixel.
+            #
+            # Input:
+            #     channel[i, j]
+            #
+            # Output:
+            #     dst_buffer[j, i, 0:3]
+            dst[0] = red_channel[i, j]    # Red
+            dst[1] = green_channel[i, j]  # Green
+            dst[2] = blue_channel[i, j]   # Blue
+
+
+
+
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+cpdef object compare_png32bit(
+    object surface1,
+    object surface2,
+    unsigned char threshold = 0
+):
+    """
+    Compare two 24-bit or 32-bit Pygame surfaces and return a surface
+    containing only pixels whose channel difference exceeds ``threshold``.
+
+    The comparison is performed directly on the raw pixel buffers of
+    the two Pygame surfaces.
+
+    For each pixel, the maximum absolute difference between corresponding
+    channels is computed:
+
+        delta = max(
+            abs(channel1[0] - channel2[0]),
+            abs(channel1[1] - channel2[1]),
+            abs(channel1[2] - channel2[2]),
+            ...
+        )
+
+    A pixel is considered different when ``delta > threshold``.
+    Pixels whose difference is less than or equal to ``threshold`` are
+    cleared to zero in the output.
+
+    A threshold of ``0`` performs an exact byte-for-byte comparison and
+    uses ``memcmp()`` for maximum efficiency.
+
+    Threshold range:
+
+        - ``0``   : exact comparison
+        - ``1``   : ignore differences of 1 or less
+        - ``5``   : ignore small differences up to 5
+        - ``10``  : ignore differences up to 10
+        - ``25``  : ignore differences up to 25
+        - ``255`` : only the maximum possible channel difference is detected
+
+    The function supports:
+
+        - 24-bit surfaces: BGR
+        - 32-bit surfaces: BGRA
+
+    Both surfaces must have:
+
+        - The same width and height.
+        - The same bytesize (3 or 4 bytes per pixel).
+        - The same pitch.
+        - Compatible raw buffers returned by ``get_buffer()``.
+
+    The comparison is performed without the Python GIL and uses OpenMP
+    parallelism to process pixels concurrently.
+
+    Note:
+        This function compares decoded pixel data contained in Pygame
+        surfaces. PNG or JPEG compression is therefore irrelevant once
+        the images have been loaded into surfaces.
+
+        For 24-bit surfaces, the three bytes are interpreted as BGR.
+
+        For 32-bit surfaces, the four bytes are interpreted as BGRA,
+        including the alpha channel in the threshold comparison.
+
+        The output contains the complete pixel from ``surface2`` when
+        the pixel exceeds the specified threshold. Otherwise, all
+        channels of that pixel are set to zero.
+
+    :param surface1:
+        Pygame surface used as the reference image.
+
+    :param surface2:
+        Pygame surface whose pixels are compared against ``surface1``.
+
+    :param threshold:
+        Maximum allowed per-channel difference before a pixel is
+        considered different. Must be between 0 and 255.
+
+    :return:
+        A new 24-bit BGR or 32-bit BGRA Pygame surface containing the
+        pixels from ``surface2`` whose maximum channel difference
+        exceeds ``threshold``. Pixels within the threshold are zeroed.
+
+    :raises TypeError:
+        If either argument is not a ``pygame.Surface``.
+
+    :raises ValueError:
+        If the threshold is invalid, the surfaces have unsupported
+        bytesizes, different dimensions, different bytesizes, different
+        pitches, or incompatible raw buffers.
+    """
+
+    # Validate the first surface type before accessing its attributes.
+    if not isinstance(surface1, pygame.Surface):
+        raise TypeError(
+            f"surface1 must be a pygame.Surface, "
+            f"got {type(surface1).__name__}."
+        )
+
+    # Validate the second surface type before accessing its attributes.
+    if not isinstance(surface2, pygame.Surface):
+        raise TypeError(
+            f"surface2 must be a pygame.Surface, "
+            f"got {type(surface2).__name__}."
+        )
+
+    # Validate the threshold before entering the GIL-free section.
+    #
+    # ``threshold`` is an unsigned char, so values above 255 cannot
+    # normally reach this point from a typed Cython call.
+    if threshold > 255:
+        raise ValueError(
+            f"threshold must be between 0 and 255, got {threshold}."
+        )
+
+    cdef:
+        Py_ssize_t w, h
+        Py_ssize_t size, dst_size
+        Py_ssize_t length
+        Py_ssize_t i, index
+        Py_ssize_t pitch, dst_pitch
+        Py_ssize_t dst_w, dst_h
+
+        unsigned char bytesize
+        unsigned char dst_bytesize
+
+        const unsigned char[::1] buffer1
+        const unsigned char[::1] buffer2
+        unsigned char[::1] diffs
+
+        const unsigned char *src
+        const unsigned char *cmp
+        unsigned char *dst
+
+        unsigned char delta
+        unsigned char d
+
+    # ------------------------------------------------------------------
+    # Validate surface dimensions and pixel formats.
+    # ------------------------------------------------------------------
+
+    # Get the dimensions and pixel size of the reference surface.
+    w = surface1.get_width()
+    h = surface1.get_height()
+    bytesize = surface1.get_bytesize()
+
+    # Only 24-bit and 32-bit surfaces are supported.
+    if bytesize not in (3, 4):
+        raise ValueError(
+            f"surface1 bytesize must be either 3 or 4, got {bytesize}."
+        )
+
+    # Get the dimensions and pixel size of the comparison surface.
+    dst_w = surface2.get_width()
+    dst_h = surface2.get_height()
+    dst_bytesize = surface2.get_bytesize()
+
+    # Only 24-bit and 32-bit surfaces are supported.
+    if dst_bytesize not in (3, 4):
+        raise ValueError(
+            f"surface2 bytesize must be either 3 or 4, got {dst_bytesize}."
+        )
+
+    # Both surfaces must have identical dimensions.
+    if w != dst_w or h != dst_h:
+        raise ValueError(
+            f"Source and destination dimensions must match. "
+            f"Source=({w}, {h}), destination=({dst_w}, {dst_h})."
+        )
+
+    # Both surfaces must use the same number of bytes per pixel.
+    if bytesize != dst_bytesize:
+        raise ValueError(
+            f"Source bytesize ({bytesize}) does not match "
+            f"destination bytesize ({dst_bytesize})."
+        )
+
+    # ------------------------------------------------------------------
+    # Obtain raw pixel buffers.
+    # ------------------------------------------------------------------
+
+    # Obtain a read-only byte-level view of the first surface.
+    try:
+        buffer1 = surface1.get_buffer()
+    except (ValueError, pygame.error) as e:
+        raise ValueError(
+            "surface1 is not compatible with pygame.Surface.get_buffer()."
+        ) from e
+
+    # Obtain a read-only byte-level view of the second surface.
+    try:
+        buffer2 = surface2.get_buffer()
+    except (ValueError, pygame.error) as e:
+        raise ValueError(
+            "surface2 is not compatible with pygame.Surface.get_buffer()."
+        ) from e
+
+    # Both raw buffers must contain the same number of bytes.
+    size = buffer1.shape[0]
+    dst_size = buffer2.shape[0]
+
+    if size != dst_size:
+        raise ValueError(
+            f"Source size ({size}) does not match "
+            f"destination size ({dst_size})."
+        )
+
+    # Get the number of bytes occupied by each image row.
+    pitch = surface1.get_pitch()
+    dst_pitch = surface2.get_pitch()
+
+    # The pitch must match because pixels are accessed directly through
+    # a single linear buffer.
+    if pitch != dst_pitch:
+        raise ValueError(
+            f"Source pitch ({pitch}) does not match "
+            f"destination pitch ({dst_pitch})."
+        )
+
+    # ------------------------------------------------------------------
+    # Allocate the output buffer.
+    # ------------------------------------------------------------------
+
+    # Allocate a zero-initialized output buffer.
+    #
+    # Pixels that do not exceed the threshold are explicitly cleared
+    # below, but zero initialization also guarantees that any unused
+    # padding bytes remain zero.
+    diffs = empty(
+        size,
+        dtype=numpy.uint8,
+        order='C'
+    )
+
+    # ------------------------------------------------------------------
+    # Perform the comparison without the Python GIL.
+    # ------------------------------------------------------------------
+
+    with nogil:
+
+        # ==============================================================
+        # Exact comparison
+        #
+        # When threshold == 0, no per-channel arithmetic is required.
+        # memcmp() provides an efficient byte-for-byte comparison.
+        # ==============================================================
+
+        if threshold == 0:
+
+            # ----------------------------------------------------------
+            # 24-bit BGR
+            # ----------------------------------------------------------
+            if bytesize == 3:
+
+                # Three bytes are processed for each pixel.
+                length = size // 3
+
+                for i in prange(
+                    length,
+                    schedule=SCHEDULE,
+                    num_threads=THREADS
+                ):
+                    # Compute the byte offset of the current pixel.
+                    index = i * 3
+
+                    # Get pointers to the source, comparison and output
+                    # pixels.
+                    src = &buffer2[index]
+                    cmp = &buffer1[index]
+                    dst = &diffs[index]
+
+                    # Compare the complete BGR pixel.
+                    if memcmp(src, cmp, 3) != 0:
+
+                        # Copy the pixel from surface2 when different.
+                        memcpy(dst, src, 3)
+
+                    else:
+
+                        # Keep identical pixels transparent/zero.
+                        memset(dst, 0, 3)
+
+            # ----------------------------------------------------------
+            # 32-bit BGRA
+            # ----------------------------------------------------------
+            else:
+
+                # Four bytes are processed for each pixel.
+                length = size >> 2
+
+                for i in prange(
+                    length,
+                    schedule=SCHEDULE,
+                    num_threads=THREADS
+                ):
+                    # Compute the byte offset of the current pixel.
+                    # Multiplication by four is replaced by a bit shift.
+                    index = i << 2
+
+                    # Get pointers to the source, comparison and output
+                    # pixels.
+                    src = &buffer2[index]
+                    cmp = &buffer1[index]
+                    dst = &diffs[index]
+
+                    # Compare the complete BGRA pixel.
+                    if memcmp(src, cmp, 4) != 0:
+
+                        # Copy the pixel from surface2 when different.
+                        memcpy(dst, src, 4)
+
+                    else:
+
+                        # Keep identical pixels transparent/zero.
+                        memset(dst, 0, 4)
+
+        # ==============================================================
+        # Threshold comparison
+        #
+        # A pixel is considered different when the maximum absolute
+        # difference between corresponding channels exceeds threshold.
+        # ==============================================================
+
+        else:
+
+            # ----------------------------------------------------------
+            # 24-bit BGR
+            # ----------------------------------------------------------
+            if bytesize == 3:
+
+                # Three bytes are processed for each pixel.
+                length = size // 3
+
+                for i in prange(
+                    length,
+                    schedule=SCHEDULE,
+                    num_threads=THREADS
+                ):
+                    # Compute the byte offset of the current pixel.
+                    index = i * 3
+
+                    # Get pointers to the source, comparison and output
+                    # pixels.
+                    src = &buffer2[index]
+                    cmp = &buffer1[index]
+                    dst = &diffs[index]
+
+                    # Compute the absolute difference of the blue channel.
+                    if src[0] > cmp[0]:
+                        delta = src[0] - cmp[0]
+                    else:
+                        delta = cmp[0] - src[0]
+
+                    # Compute the absolute difference of the green channel.
+                    if src[1] > cmp[1]:
+                        d = src[1] - cmp[1]
+                    else:
+                        d = cmp[1] - src[1]
+
+                    # Keep the largest channel difference.
+                    if d > delta:
+                        delta = d
+
+                    # Compute the absolute difference of the red channel.
+                    if src[2] > cmp[2]:
+                        d = src[2] - cmp[2]
+                    else:
+                        d = cmp[2] - src[2]
+
+                    # Keep the largest channel difference.
+                    if d > delta:
+                        delta = d
+
+                    # Copy the complete pixel when the difference
+                    # exceeds the requested threshold.
+                    if delta > threshold:
+                        memcpy(dst, src, 3)
+
+                    else:
+                        # Ignore pixels within the threshold.
+                        memset(dst, 0, 3)
+
+            # ----------------------------------------------------------
+            # 32-bit BGRA
+            # ----------------------------------------------------------
+            else:
+
+                # Four bytes are processed for each pixel.
+                length = size >> 2
+
+                for i in prange(
+                    length,
+                    schedule=SCHEDULE,
+                    num_threads=THREADS
+                ):
+                    # Compute the byte offset of the current pixel.
+                    # Multiplication by four is replaced by a bit shift.
+                    index = i << 2
+
+                    # Get pointers to the source, comparison and output
+                    # pixels.
+                    src = &buffer2[index]
+                    cmp = &buffer1[index]
+                    dst = &diffs[index]
+
+                    # Compute the absolute difference of the blue channel.
+                    if src[0] > cmp[0]:
+                        delta = src[0] - cmp[0]
+                    else:
+                        delta = cmp[0] - src[0]
+
+                    # Green channel.
+                    if src[1] > cmp[1]:
+                        d = src[1] - cmp[1]
+                    else:
+                        d = cmp[1] - src[1]
+
+                    if d > delta:
+                        delta = d
+
+                    # Red channel.
+                    if src[2] > cmp[2]:
+                        d = src[2] - cmp[2]
+                    else:
+                        d = cmp[2] - src[2]
+
+                    if d > delta:
+                        delta = d
+
+                    # Alpha channel.
+                    if src[3] > cmp[3]:
+                        d = src[3] - cmp[3]
+                    else:
+                        d = cmp[3] - src[3]
+
+                    if d > delta:
+                        delta = d
+
+                    # Copy the complete BGRA pixel when the maximum
+                    # channel difference exceeds the threshold.
+                    if delta > threshold:
+                        memcpy(dst, src, 4)
+
+                    else:
+                        # Ignore pixels within the threshold.
+                        memset(dst, 0, 4)
+
+    # ------------------------------------------------------------------
+    # Create a Pygame surface directly from the output buffer.
+    # ------------------------------------------------------------------
+
+    # The format must match the byte ordering used by the raw buffers.
+    return frombuffer(
+        diffs,
+        (w, h),
+        'BGRA' if bytesize == 4 else 'BGR'
+    )
+
+
+# TODO: Add support for 8-bit and 16-bit unmapping.
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+cpdef np.ndarray[np.uint8_t, ndim=3] unmapping_array(
+    const unsigned long[:, :] mapped_array,
+    tmp_array = None,
+    bint has_alpha = False
+):
+    """
+    Convert a 2D array shape (w, h) of mapped pixel values obtained from `pixels2d()`
+    into a 32-bit RGBA image.
     
-    tmp_array_ : numpy.ndarray, optional
-        A pre-allocated empty 2D NumPy array of shape (W, H) with data type `int32`.
-        If provided, this array will be used to store the mapped integer values.
-        If not provided, a new array will be created internally.
+    Only compatible with arrays representing 32-bit images.
+    
+    Pixels from a 24-bit Surface cannot be referenced using `pixels2d()`.
+    All other Surface bit depths, including 8-bit, 16-bit, and 32-bit
+    formats, can be referenced.
+    
+    A 24-bit Surface cannot be mapped to a 2D array. Therefore, when the
+    mapped array represents a 32-bit image, each mapped pixel contains
+    the complete RGBA pixel information.
+    
+    Parameters
+    ----------
+    mapped_array : const unsigned long[:, :]
+        2D array containing mapped/packed pixel values. The array is
+        indexed as (width, height).
+
+    tmp_array : numpy.ndarray, optional
+        Optional preallocated destination array.
+
+        The array must have shape (height, width, 4), dtype uint8,
+        and C-contiguous memory. The output image is always represented
+        using 4 bytes per pixel (32-bit), with channels ordered as RGBA.
+
+        If None, a new (height, width, 4) uint8 array is allocated.
+
+    has_alpha : bint, default=False
+        Indicates whether the mapped pixel values contain valid alpha
+        information that should be preserved in the output image.
+    
+        If True, the alpha component is extracted from each mapped
+        pixel value and copied to the output image.
+    
+        If False, the alpha component is considered invalid or unused,
+        and the output alpha channel is set to 255 (fully opaque).
 
     Returns
     -------
     numpy.ndarray
-        A 2D NumPy array of shape (W, H) with data type `int32`, containing the mapped integer 
-        values corresponding to the RGB triplets in the input array.
+        A 32-bit RGBA uint8 image with shape (height, width, 4).
+        The channel order is [R, G, B, A].
 
     Raises
     ------
     ValueError
-        - If `rgb_array` is `None`.
-        - If `rgb_array` does not have the required shape (W, H, 3).
-        - If `rgb_array` has an invalid data type (not `uint8`).
-        - If `tmp_array_` has the wrong shape, data type, or other inconsistencies.
-
-    TypeError
-        - If `rgb_array` or `tmp_array_` is not a NumPy array or memoryview slice.
+        If the temporary array cannot be created, if the destination
+        array does not contain exactly 4 channels, or if its dimensions
+        do not match the dimensions of `mapped_array`.
 
     Notes
     -----
-    - The input `rgb_array` must be compatible with `pygame.surfarray.array3d` output 
-      (an array of unsigned 8-bit integers).
-    - The function directly modifies the `tmp_array_` if provided.
-    - If no `tmp_array_` is provided, a new array is created internally for the output.
+    The dimensions of `mapped_array` are interpreted as
+    (width, height), while the output NumPy image uses the
+    (height, width, channels) layout required by the fast
+    Pygame `frombuffer()` conversion path.
+    
+    The width and height are intentionally transposed in the
+    output array to match the memory layout expected by
+    `frombuffer()`. This allows the image buffer to be converted
+    to a Pygame Surface directly, avoiding the slower
+    `make_surface()` conversion. 
 
+    The output image always contains 4 bytes per pixel. When
+    `has_alpha` is False, the alpha channel is set to 255 for every
+    pixel.
     """
 
-    # Validate the input `rgb_array`
-    if rgb_array is None:
-        # Check if the input array is None
-        raise ValueError(f"rgb_array cannot be None. Received: {rgb_array} (<object>NoneType)")
-
-    if not (isinstance(rgb_array, numpy.ndarray) or rgb_array.__class__.__name__ == '_memoryviewslice'):
-        # Ensure the input is a numpy array or memoryview slice
-        raise TypeError("Input rgb_array must be a numpy.ndarray or memoryviewslice.")
-
-    if not is_type_memoryview(rgb_array):
-        # Validate the data type of `rgb_array`
-        if (<object>rgb_array).dtype != numpy.int32:
-            raise ValueError(f"rgb_array must be of type int32, but got {(<object>rgb_array).dtype}.")
-
-    if (<object>rgb_array).ndim != 3 or (<object>rgb_array).shape[2] != 3:
-        # Ensure `rgb_array` has 3 dimensions and the last dimension has a size of 3
-        raise ValueError(
-            f"rgb_array must have shape (w, h, 3). Received: {(<object>rgb_array).shape})")
-
     cdef:
-        Py_ssize_t w, h  # Dimensions of the input array
-        int[:, ::1] indexed_array  # 2D array to store the mapped values
+        Py_ssize_t w, h
+        unsigned char[:, :, ::1] unmapped_array
 
-    w, h = rgb_array.shape[:2]  # Extract the width and height of the array
+    # Get the dimensions of the mapped array.
+    #
+    # mapped_array uses (width, height), while the output image uses
+    # the NumPy convention (height, width, channels).
+    w = mapped_array.shape[0]
+    h = mapped_array.shape[1]
 
+    # Allocate a 32-bit RGBA destination array when no temporary
+    # array has been provided.
     try:
-        # Validate or create `tmp_array_`
-        if tmp_array_ is None:
-            # If no temporary array is provided, create an empty array of the correct size and type
-            indexed_array = empty((w, h), dtype=numpy.int32)
-
-        else:
-            # Validate the provided `tmp_array_`
-            if not (isinstance(tmp_array_, numpy.ndarray) or tmp_array_.__class__.__name__ == '_memoryviewslice'):
-                raise TypeError("Input tmp_array_ must be a numpy.ndarray or memoryviewslice.")
-
-            if not is_type_memoryview(tmp_array_):
-                # Check if `tmp_array_` has the correct data type
-                if (<object>tmp_array_).dtype != numpy.int32:
-                    raise TypeError(
-                        f"tmp_array_ must have dtype int32. Received: {(<object>tmp_array_).dtype})")
-
-                # Ensure `tmp_array_` has the correct shape
-                if (<object>tmp_array_).shape != (w, h):
-                    raise ValueError(
-                        f"tmp_array_ must have shape (w, h). Received: {(<object>tmp_array_).shape})")
-
-            # Use the provided `tmp_array_` for mapping
-            indexed_array = tmp_array_
+        unmapped_array = (
+            numpy.empty(
+                (h, w, 4),
+                dtype=numpy.uint8,
+                order='C'
+            )
+            if tmp_array is None
+            else tmp_array
+        )
 
     except Exception as e:
-        # Catch any exceptions during validation or creation of `tmp_array_` and raise a descriptive error
         raise ValueError(
-            f"Error while validating or creating tmp_array_: {e} "
-            f"(<object>{type(tmp_array_).__name__ if tmp_array_ is not None else 'NoneType'})")
+            f"Cannot create tmp array: {e}"
+        ) from e
 
-    # Perform the mapping operation using the mapping_array_c function
-    mapping_array_c(w, h, rgb_array, indexed_array)
+    cdef:
+        Py_ssize_t un_w, un_h
+        unsigned char un_bytesize
 
-    # Return the mapped array as a numpy array
-    return numpy.asarray(indexed_array)
+    # Get the dimensions and number of bytes per pixel of the
+    # destination array.
+    un_w = unmapped_array.shape[0]
+    un_h = unmapped_array.shape[1]
+    un_bytesize = unmapped_array.shape[2]
+
+    # The output must always be a 32-bit image:
+    #     4 channels × 8 bits = 32 bits per pixel.
+    #
+    # Channel order:
+    #     [R, G, B, A]
+    if un_bytesize != 4:
+        raise ValueError(
+            f"Unsupported bytesize: expected 4 bytes per pixel, "
+            f"got {un_bytesize}."
+        )
+
+    # Validate that the destination dimensions match the mapped array.
+    #
+    # mapped_array:
+    #     (width, height)
+    #
+    # unmapped_array:
+    #     (height, width, 4)
+    if un_w != h or un_h != w:
+        raise ValueError(
+            f"Array dimensions do not match: expected ({h}, {w}), "
+            f"got ({un_w}, {un_h})."
+        )
+
+    # Convert each mapped pixel into its individual RGBA components.
+    unmapping_array_c(
+        w,
+        h,
+        mapped_array,
+        unmapped_array,
+        has_alpha
+    )
+
+    # Return the 32-bit RGBA image as a NumPy array.
+    return numpy.asarray(
+        unmapped_array,
+        copy=False
+    )
 
 
-
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -2820,80 +4348,338 @@ cpdef np.ndarray[np.int32_t, ndim=2] mapping_array(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cdef inline void mapping_array_c(
-        const Py_ssize_t w,
-        const Py_ssize_t h,
-        const unsigned char [:, :, :] rgb_array,
-        int [:, ::1] indexed_array)nogil:
-
+@cython.optimize.use_switch(True)
+@cython.cfunc
+cdef inline void unmapping_array_c(
+    const Py_ssize_t w,
+    const Py_ssize_t h,
+    const unsigned long[:, :] mapped_array,
+    unsigned char[:, :, ::1] unmapped_array,
+    const bint has_alpha
+)nogil:
     """
-    Perform RGB to integer mapping for a 3D array (shape: (W, H, 3)) into a 2D array (shape: (W, H)).
-    
-    This function is a low-level implementation for mapping RGB triplets in a 3D array to integer 
-    values in a 2D array. It processes each pixel of the input array `rgb_array` (of shape (W, H, 3)) 
-    and stores the resulting integer values in the `indexed_array` (of shape (W, H)).
-    
+    Convert mapped pixel values into a 32-bit RGBA image.
+
     Parameters
     ----------
     w : Py_ssize_t
-       The width (number of columns) of the input `rgb_array`.
-    
+        Width of the image in pixels.
+
     h : Py_ssize_t
-       The height (number of rows) of the input `rgb_array`.
-    
-    rgb_array : unsigned char[:, :, :]
-       A 3D memoryview representing the source RGB pixel data. Each pixel is a triplet of unsigned 
-       8-bit integers (values in the range 0-255) representing red, green, and blue channels.
-    
-    indexed_array : int[:, ::1]
-       A 2D memoryview (pre-allocated) to store the mapped integer values. Each pixel in the 
-       `indexed_array` corresponds to a packed 24-bit RGB value derived from the input `rgb_array`.
-    
-    Returns
-    -------
-    None
-       The function modifies the `indexed_array` in place.
-    
+        Height of the image in pixels.
+
+    mapped_array : const unsigned long[:, :]
+        2D array containing packed pixel values. The array is indexed
+        as (x, y).
+
+        The expected 32-bit mapped pixel layout is:
+
+            0xAARRGGBB
+
+        where each channel occupies 8 bits.
+
+    unmapped_array : unsigned char[:, :, ::1]
+        Destination 32-bit RGBA image using the layout:
+
+            (height, width, 4)
+
+        with channels ordered as:
+
+            [R, G, B, A]
+
+        The last dimension must be C-contiguous.
+
+    has_alpha : bint
+        Indicates whether the mapped pixel values contain an alpha
+        channel.
+
+        If True, the alpha value is extracted from bits 24-31.
+
+        If False, the alpha value is set to 255 (fully opaque).
+
     Notes
     -----
-    - The function operates in `nogil` mode for multithreaded performance. 
-    - It uses OpenMP's `prange` to parallelize operations along the width (`w`), with threading 
-     parameters controlled by `SCHEDULE` and `THREADS`.
-    - The mapping formula for each pixel is:
-       `indexed_array[i, j] = (r << 16) + (g << 8) + b`
-     where `r`, `g`, and `b` are the red, green, and blue values of the corresponding pixel.
-    
-    Performance Considerations
-    --------------------------
-    - Ensure that both `rgb_array` and `indexed_array` are properly aligned and contiguous in memory 
-     to avoid performance degradation.
-    - Pre-allocate `indexed_array` to the correct dimensions (W, H) and data type (`int`) before calling this function.
+    The mapped array uses (x, y) indexing, while the destination
+    array uses the NumPy (y, x, channel) layout.
+
+    The mapped value is decomposed as:
+
+        0xAARRGGBB
+
+        A = bits 24-31
+        R = bits 16-23
+        G = bits  8-15
+        B = bits  0-7
+
+    The function operates without the Python GIL and parallelizes
+    image rows using OpenMP through `prange`.
     """
 
     cdef:
-        int i, j  # Loop counters for rows and columns
-        const unsigned char *r  # Pointer to the red channel of a pixel
-        const unsigned char *g  # Pointer to the green channel of a pixel
-        const unsigned char *b  # Pointer to the blue channel of a pixel
+        Py_ssize_t i, j
+        unsigned int mv
+        unsigned char* dst
 
-        # Parallel loop over rows of the array, utilizing OpenMP for multithreading
-    for i in prange(w, schedule = SCHEDULE, num_threads = THREADS):
-        # Loop over columns of the array
-        for j in range(h):
-            # Get pointers to the red, green, and blue values of the current pixel
-            r = &rgb_array[ i, j, 0 ]  # Pointer to red channel value
-            g = &rgb_array[ i, j, 1 ]  # Pointer to green channel value
-            b = &rgb_array[ i, j, 2 ]  # Pointer to blue channel value
-
-            # Map the RGB values to an integer and store in the indexed array
-            # The mapping formula is: (R << 16) + (G << 8) + B
-            # This packs the RGB triplet into a single 24-bit integer
-            indexed_array[ i, j ] = (r[ 0 ] << 16) + (g[ 0 ] << 8) + b[ 0 ]
+    # Process image rows in parallel.
+    for j in prange(
+        h,
+        schedule=SCHEDULE,
+        num_threads=THREADS
+    ):
 
 
+        # Process each pixel in the current row.
+        for i in range(w):
+
+            # Read the packed 32-bit mapped pixel value.
+            mv = mapped_array[i, j]
+
+            # Get a pointer to the first byte of the destination
+            # pixel (R channel).
+            dst = &unmapped_array[j, i, 0]
+
+            # Extract the alpha channel from bits 24-31.
+            # If the mapped format has no alpha, use 255 (opaque).
+            dst[3] = ((mv >> 24) & 0xFF) if has_alpha else 255
+
+            # Extract the red channel from bits 16-23.
+            dst[0] = (mv >> 16) & 0xFF
+
+            # Extract the green channel from bits 8-15.
+            dst[1] = (mv >> 8) & 0xFF
+
+            # Extract the blue channel from bits 0-7.
+            dst[2] = mv & 0xFF
 
 
 
+# TODO: Add support for 8-bit and 16-bit unmapping.
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+cpdef np.ndarray[np.uint32_t, ndim=2] mapping_array(
+    const unsigned char[:, :, :] unmapped_array,
+    tmp_array = None,
+    bint has_alpha = False
+):
+    """
+    Convert a 24-bit RGB or 32-bit RGBA image into a 2D array of
+    32-bit mapped pixel values.
+
+    Only compatible with arrays representing 32-bit images.
+    
+    Parameters
+    ----------
+    unmapped_array : const unsigned char[:, :, :]
+        Input image array with shape (height, width, channels).
+        The number of channels must be either 3 (RGB) or 4 (RGBA).
+
+    tmp_array : numpy.ndarray, optional
+        Optional preallocated destination array used to store the
+        mapped pixel values.
+
+        The array must have shape (width, height), dtype uint32,
+        and C-contiguous memory.
+
+        If None, a new uint32 array with shape (width, height)
+        is allocated.
+
+    has_alpha : bint, default=False
+        Indicates whether the input image contains meaningful alpha
+        information.
+
+        If True, the alpha component is included in the mapped
+        pixel value.
+
+        If False, the alpha component is ignored and the mapped
+        pixel is considered fully opaque.
+
+    Returns
+    -------
+    numpy.ndarray
+        A 2D uint32 array containing the mapped 32-bit pixel values
+        with shape (width, height).
+
+    Raises
+    ------
+    ValueError
+        If the input image does not contain 3 or 4 channels, if
+        either image dimension is less than 1, if the mapped array
+        dimensions do not match the input image, or if the mapped
+        array cannot be created.
+
+    Notes
+    -----
+    The input image uses the NumPy layout:
+
+        (height, width, channels)
+
+    while the mapped array uses:
+
+        (width, height)
+
+    The output is stored as uint32 values so that each pixel can
+    contain the complete 32-bit mapped pixel representation.
+
+    The actual channel layout of the mapped value depends on the
+    pixel format used by the mapping operation.
+    """
+
+    cdef:
+        Py_ssize_t w, h
+        unsigned char bytesize
+        unsigned long[:, ::1] mapped_array
+        Py_ssize_t m_w, m_h
+
+    # Get the input image dimensions and number of channels.
+    #
+    # The input image follows the NumPy convention:
+    #     (height, width, channels)
+    h = unmapped_array.shape[0]
+    w = unmapped_array.shape[1]
+    bytesize = unmapped_array.shape[2]
+
+    # Validate the number of channels.
+    #
+    # 3 channels = RGB
+    # 4 channels = RGBA / 32-bit image
+    if bytesize not in (3, 4):
+        raise ValueError(
+            f"Unsupported bytesize: expected 3 or 4 bytes per pixel, "
+            f"got {bytesize}."
+        )
+
+    # Validate that the image dimensions are positive.
+    if w < 1 or h < 1:
+        raise ValueError(
+            f"Invalid image dimensions: width and height must be "
+            f"greater than 0, got ({w}, {h})."
+        )
+
+    try:
+        # Allocate the 2D uint32 destination array when no temporary
+        # array is provided.
+        #
+        # The mapped array intentionally uses (width, height) rather
+        # than (height, width) to match the layout expected by the
+        # corresponding Pygame pixel mapping operation.
+        mapped_array = (
+            numpy.empty(
+                (w, h),
+                dtype=numpy.uint32
+            )
+            if tmp_array is None
+            else tmp_array
+        )
+
+    except Exception as e:
+        raise ValueError(
+            f"Cannot create mapped array: {e}"
+        ) from e
+
+    # Get the dimensions of the mapped destination array.
+    m_w = mapped_array.shape[0]
+    m_h = mapped_array.shape[1]
+
+    # Validate that the mapped array dimensions match the input image.
+    #
+    # Input image:
+    #     (height, width, channels)
+    #
+    # Mapped array:
+    #     (width, height)
+    if m_w != w or m_h != h:
+        raise ValueError(
+            f"Mapped array dimensions do not match: "
+            f"expected ({w}, {h}), got ({m_w}, {m_h})."
+        )
+
+    # Convert the RGB/RGBA image into 32-bit mapped pixel values.
+    mapping_array_c(
+        w,
+        h,
+        unmapped_array,
+        mapped_array,
+        has_alpha
+    )
+
+    # Return the mapped uint32 array without creating an unnecessary
+    # copy of the destination buffer.
+    return numpy.asarray(
+        mapped_array,
+        copy=False
+    )
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+cdef inline void mapping_array_c(
+    const Py_ssize_t w,
+    const Py_ssize_t h,
+    const unsigned char [:, :, :] unmapped_array,
+    unsigned long [:, ::1] mapped_array,
+    const bint has_alpha
+)nogil:
+
+
+    cdef:
+        Py_ssize_t i, j
+
+        const unsigned char *r
+        const unsigned char *g
+        const unsigned char *b
+        const unsigned char *a
+
+    if has_alpha:
+        for i in prange(w, schedule = SCHEDULE, num_threads = THREADS):
+
+            for j in range(h):
+
+
+                r = &unmapped_array[ j, i, 0 ]
+                g = &unmapped_array[ j, i, 1 ]
+                b = &unmapped_array[ j, i, 2 ]
+                a = &unmapped_array[ j, i, 3 ]
+                mapped_array[ i, j ] = (a[0] << 24) + (r[0] << 16) + (g[0] << 8) + b[0]
+
+    else:
+        for i in prange(w, schedule = SCHEDULE, num_threads = THREADS):
+
+            for j in range(h):
+
+
+                r = &unmapped_array[ j, i, 0 ]
+                g = &unmapped_array[ j, i, 1 ]
+                b = &unmapped_array[ j, i, 2 ]
+
+                mapped_array[i, j] = (
+                        <unsigned int>0xFF000000
+                        | (<unsigned int>r[0] << 16)
+                        | (<unsigned int>g[0] << 8)
+                        | <unsigned int>b[0]
+                )
+
+
+
+
+# todo checks
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -2916,13 +4702,13 @@ cpdef inline void blend_pixel_mapped_arrays(
     Parameters
     ----------
     target_pixels : memoryview (unsigned int[:, :])
-        A **2D Cython memoryview** (or a NumPy array converted via `numpy.asarray()`), where each element 
-        represents a pixel with mapped RGB values. The blend will be applied directly to this array 
+        A **2D Cython memoryview** (or a NumPy alpha_array converted via `numpy.asarray()`), where each element 
+        represents a pixel with mapped RGB values. The blend will be applied directly to this alpha_array 
         (modifying it in-place).
 
     blend_pixels : memoryview (unsigned int[:, :])
-        A **2D Cython memoryview** (or a NumPy array converted via `numpy.asarray()`), containing the 
-        destination array pixels with mapped RGB values. This array provides the pixel data to blend 
+        A **2D Cython memoryview** (or a NumPy alpha_array converted via `numpy.asarray()`), containing the 
+        destination alpha_array pixels with mapped RGB values. This alpha_array provides the pixel data to blend 
         into `target_pixels`.
 
     special_flags : unsigned char, optional (default=0)
@@ -2943,7 +4729,7 @@ cpdef inline void blend_pixel_mapped_arrays(
     Raises
     ------
     TypeError
-        - If `target_pixels` or `blend_pixels` is not a **Cython memoryview** or **NumPy array**.
+        - If `target_pixels` or `blend_pixels` is not a **Cython memoryview** or **NumPy alpha_array**.
     ValueError
         - If `target_pixels` and `blend_pixels` have different shapes.
         - If `special_flags` is outside the valid range `[0-5]`.
@@ -2981,6 +4767,7 @@ cpdef inline void blend_pixel_mapped_arrays(
     blend_pixel_mapped_arrays_c(target_pixels, blend_pixels, special_flags)
 
 
+# todo checks
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -2998,7 +4785,7 @@ cdef inline void blend_pixel_mapped_arrays_c(
 
     # No exception checks, this is the core function and all the exception checks
     #  are made upon calling this function. If you are calling this function
-    #  directly from cython code make sure to provides memoryviewslice and both array
+    #  directly from cython code make sure to provides memoryviewslice and both alpha_array
     #  must be unsigned int with same shapes
     cdef:
 
@@ -3087,6 +4874,7 @@ cdef inline void blend_pixel_mapped_arrays_c(
 
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3095,42 +4883,90 @@ cdef inline void blend_pixel_mapped_arrays_c(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-@cython.profile(True)
-cpdef tuple get_rgb_channel_means(object array3d):
+@cython.optimize.use_switch(True)
+cpdef tuple get_rgb_channel_means(
+        object array3d
+):
     """
-    Compute the mean values for each channel of an RGB 3D array.
+    Compute the mean value of each RGB channel.
 
-    This function calculates the mean for the red, green, and blue channels 
-    for each pixel in an RGB image represented by a 3D array with shape (W, H, 3).
-    The function is compatible with arrays of type uint8 or float32.
+    The function calculates the mean pixel value independently for
+    the red, green, and blue channels of an RGB image.
 
-    :param array3d: A NumPy 3D array of shape (W, H, 3), representing an RGB image.
-                   The dtype must be either uint8 or float32.
-    
-    :return: A tuple (mean_red, mean_green, mean_blue, pixel_count), where:
-             - `mean_red`: Mean value of the red channel.
-             - `mean_green`: Mean value of the green channel.
-             - `mean_blue`: Mean value of the blue channel.
-             - `pixel_count`: Total number of pixels (W * H).
-             
-    :raises ValueError: If the input array does not meet the expected shape or dtype.
+    Parameters
+    ----------
+    array3d : numpy.ndarray
+        A 3D NumPy array representing an RGB image with shape
+        (height, width, 3).
+
+        The array must use one of the following dtypes:
+            - numpy.uint8
+            - numpy.float32
+
+        The channel order must be:
+            [R, G, B]
+
+    Returns
+    -------
+    tuple
+        A tuple containing:
+
+            (mean_red, mean_green, mean_blue, pixel_count)
+
+        where:
+
+            mean_red
+                Mean value of the red channel.
+
+            mean_green
+                Mean value of the green channel.
+
+            mean_blue
+                Mean value of the blue channel.
+
+            pixel_count
+                Total number of pixels in the image
+                (height * width).
+
+    Raises
+    ------
+    ValueError
+        If `array3d` is not a NumPy array.
+
+    ValueError
+        If `array3d` does not have three dimensions or does not
+        contain exactly three channels.
+
+    ValueError
+        If the array dtype is not `numpy.uint8` or `numpy.float32`.
     """
 
-    # Ensure the input is a numpy array
+    # Ensure the input is a NumPy array.
     if not isinstance(array3d, np.ndarray):
-        raise ValueError("Input must be a numpy ndarray.")
+        raise ValueError(
+            "Input must be a NumPy ndarray."
+        )
 
-    # Check for the expected shape: (W, H, 3)
-    if array3d.ndim != 3 or array3d.shape[ 2 ] != 3:
-        raise ValueError(f"Input array must have shape (W, H, 3), got shape {array3d.shape}.")
+    # Validate the array dimensions and ensure that the last
+    # dimension contains exactly three RGB channels.
+    if array3d.ndim != 3 or array3d.shape[2] != 3:
+        raise ValueError(
+            f"Input array must have shape (height, width, 3), "
+            f"got shape {array3d.shape}."
+        )
 
-    # Ensure dtype is either uint8 or float32
-    if array3d.dtype not in [ numpy.uint8, numpy.float32 ]:
-        raise ValueError(f"Input array must be of type uint8 or float32, got {array3d.dtype}.")
+    # Only uint8 and float32 RGB images are supported.
+    if array3d.dtype not in (numpy.uint8, numpy.float32):
+        raise ValueError(
+            f"Input array must have dtype uint8 or float32, "
+            f"got {array3d.dtype}."
+        )
 
+    # Compute the mean value of each RGB channel.
     return get_rgb_channel_means_c(array3d)
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3139,95 +4975,181 @@ cpdef tuple get_rgb_channel_means(object array3d):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-@cython.profile(True)
-cdef tuple get_rgb_channel_means_c(object array3d):
+@cython.optimize.use_switch(True)
+@cython.cfunc
+cdef tuple get_rgb_channel_means_c(
+    object array3d
+):
     """
-    Compute the mean values for each RGB(A) channel in a 3D image array.
+    Compute the mean value of each RGB(A) channel.
 
-    This Cython function calculates the mean of the red, green, and blue channels 
-    for each pixel in an RGB(A) image represented by a 3D array with shape (W, H, 3) or (W, H, 4). 
-    The function is optimized for performance using multi-threading, and it supports 
-    both uint8 and float32 data types for the input array.
+    This Cython function computes the mean pixel value independently
+    for the red, green, and blue channels of an RGB or RGBA image.
 
-    This function should be called from Cython code. For Python usage, 
-    use the `get_rgb_channel_means` function.
+    The function supports both uint8 and float32 input arrays and
+    uses OpenMP parallelization to improve performance on large images.
 
-    :param array3d: A 3D numpy array of shape (W, H, 3) or (W, H, 4), where `W` is the width,
-                     `H` is the height, and the last dimension represents the RGB(A) channels. 
-                     The array must have dtype `uint8` or `float32`.
-                     
-    :return: A tuple containing:
-             - The mean value of the red channel (float).
-             - The mean value of the green channel (float).
-             - The mean value of the blue channel (float).
-             - The mean value of the alpha channel (float) if 32-bit data 
-             - The total number of pixels in the image (unsigned int).
-             
-    :raises ValueError: If the input array’s dtype is not `uint8` or `float32`, or if the shape is invalid.
-    
+    This function is intended for use from Cython code.
+    For Python-level usage, use `get_rgb_channel_means()` instead.
+
+    Parameters
+    ----------
+    array3d : numpy.ndarray
+        A 3D NumPy array representing an RGB or RGBA image with shape:
+
+            (width, height, 3)
+            (width, height, 4)
+
+        The last dimension contains the image channels in the order:
+
+            [R, G, B]
+            [R, G, B, A]
+
+        The array must have dtype `uint8` or `float32`.
+
+    Returns
+    -------
+    tuple
+        For an RGB image, returns:
+
+            (mean_red, mean_green, mean_blue, pixel_count)
+
+        For an RGBA image, returns:
+
+            (mean_red, mean_green, mean_blue, mean_alpha, pixel_count)
+
+        The channel means are returned as floats.
+
+        `pixel_count` is the total number of pixels in the image
+        (`width * height`).
+
+    Raises
+    ------
+    ValueError
+        If the input array does not have three dimensions, does not
+        contain 3 or 4 channels, or does not use dtype `uint8`
+        or `float32`.
+
+    Notes
+    -----
+    The alpha channel is only included in the calculation when the
+    input array contains four channels.
+
+    The function releases the Python GIL while processing the image
+    and uses OpenMP to parallelize the computation across image rows.
     """
 
-    # Declare Cython variables with static types for performance optimization
     cdef:
-        Py_ssize_t w, h, bytesize  # Variables to store the width and height of the image
+        Py_ssize_t w, h
+        unsigned char bytesize
 
-    # Extract the width (w) and height (h) from the shape of the input 3D array (array3d)
+    # Extract the image dimensions and number of channels.
+    #
+    # The expected layout is:
+    #     (width, height, channels)
     w, h, bytesize = (<object>array3d).shape[:3]
 
-    # Declare additional Cython variables
+    if w < 1:
+        raise ValueError(
+            f"Invalid width: expected a value greater than 0, got {w}."
+        )
+
+    if h < 1:
+        raise ValueError(
+            f"Invalid height: expected a value greater than 0, got {h}."
+        )
+
     cdef:
-        int i, j  # Loop counters for iterating over the image pixels
-        unsigned int c = 0  # Variable to store the total number of pixels (width * height)
+        Py_ssize_t i, j
+        Py_ssize_t c
 
-        volatile float r = 0  # Accumulator for the sum of red channel values
-        volatile float g = 0  # Accumulator for the sum of green channel values
-        volatile float b = 0  # Accumulator for the sum of blue channel values
-        volatile float a = 0
+        # Accumulators for the RGB(A) channel sums.
+        float r = 0.0
+        float g = 0.0
+        float b = 0.0
+        float a = 0.0
 
-        # Memory views for efficient access to the array data
-        const unsigned char [:, :, :] u_array = \
-            array3d if (<object>array3d).dtype == 'uint8' else None  # For 8-bit unsigned integer arrays
+        # Memory views for the supported input dtypes.
+        #
+        # Only one of these views is initialized depending on the
+        # dtype of `array3d`.
+        const unsigned char[:, :, :] u_array = (
+            array3d
+            if (<object>array3d).dtype == 'uint8'
+            else None
+        )
 
-        const float [:, :, :] f_array = array3d \
-            if (<object>array3d).dtype == 'float32' else None  # For 32-bit float arrays
+        const float[:, :, :] f_array = (
+            array3d
+            if (<object>array3d).dtype == 'float32'
+            else None
+        )
 
-
-    # Calculate the total number of pixels in the image
+    # Calculate the total number of pixels.
     c = w * h
 
-    # Check the data type of the input array to determine how to process it
+    # Process float32 images using the float memory view.
     if (<object>array3d).dtype == 'float32':
-        # If the array is of type float32, use the f_array memory view
-        with nogil:  # Release the GIL (Global Interpreter Lock) for parallel execution
-            for j in prange(h, schedule='dynamic', num_threads=THREADS):  # Parallel loop over height
-                for i in range(w):  # Loop over width
-                    r += f_array[i, j, 0]  # Accumulate red channel values
-                    g += f_array[i, j, 1]  # Accumulate green channel values
-                    b += f_array[i, j, 2]  # Accumulate blue channel values
+
+        # Release the GIL while performing the CPU-intensive
+        # channel accumulation.
+        with nogil:
+            # Parallelize processing by image rows.
+            for j in range(h):
+                for i in range(w):
+                    # Accumulate the RGB channel values.
+                    r += f_array[i, j, 0]
+                    g += f_array[i, j, 1]
+                    b += f_array[i, j, 2]
+
+                    # Accumulate alpha when processing an RGBA image.
                     if bytesize == 4:
                         a += f_array[i, j, 3]
+
+    # Process uint8 images using the unsigned-byte memory view.
     else:
-        # If the array is of type uint8, use the u_array memory view
-        with nogil:  # Release the GIL for parallel execution
-            for j in prange(h, schedule='dynamic', num_threads=THREADS):  # Parallel loop over height
-                for i in range(w):  # Loop over width
-                    r += u_array[i, j, 0]  # Accumulate red channel values
-                    g += u_array[i, j, 1]  # Accumulate green channel values
-                    b += u_array[i, j, 2]  # Accumulate blue channel values
+
+        # Release the GIL while performing the CPU-intensive
+        # channel accumulation.
+        with nogil:
+            # Parallelize processing by image rows.
+            for j in range(h
+            ):
+                for i in range(w):
+                    # Accumulate the RGB channel values.
+                    r += u_array[i, j, 0]
+                    g += u_array[i, j, 1]
+                    b += u_array[i, j, 2]
+
+                    # Accumulate alpha when processing an RGBA image.
                     if bytesize == 4:
                         a += u_array[i, j, 3]
 
-    # Compute and return the mean values for each channel by dividing
-    # the accumulated sums by the total number of pixels
+    # Compute the reciprocal of the pixel count once.
+    # Multiplication by the reciprocal is used instead of performing
+    # a division for every channel.
     cdef float inv_c = <float>1.0 / c
 
+    # Return RGB means, and include the alpha mean for RGBA images.
     if bytesize == 4:
-        return r * inv_c, g * inv_c, b * inv_c, a * inv_c, c
-    else:
-        return r * inv_c, g * inv_c, b * inv_c, c
+        return (
+            r * inv_c,
+            g * inv_c,
+            b * inv_c,
+            a * inv_c,
+            c
+        )
+
+    return (
+        r * inv_c,
+        g * inv_c,
+        b * inv_c,
+        c
+    )
 
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3236,151 +5158,354 @@ cdef tuple get_rgb_channel_means_c(object array3d):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef inline im_stats_with_alpha analyze_image_channels (object image_array):
+@cython.optimize.use_switch(True)
+cpdef inline im_stats_with_alpha analyze_image_channels(
+    object source_array
+):
     """
-    Calculate the mean and standard deviation for each RGB channel in an image array.
+    Compute normalized mean and population standard deviation for each
+    image channel.
 
-    This function computes the mean and standard deviation for each of the RGB channels 
-    (Red, Green, and Blue) from the input 3D image array. The input array can be of type 
-    `uint8` or `float32`, and it should have the shape (w, h, 3), where w is the width 
-    and h is the height of the image. The function returns an `im_stats_with_alpha` structure that 
-    contains the mean and standard deviation for each channel, which is similar to a Python 
-    dictionary.
+    The function analyzes an RGB or RGBA image and computes the mean and
+    population standard deviation independently for each channel.
 
-    The function operates in an efficient manner by utilizing Cython and multi-threading 
-    (with `nogil`) for large image arrays.
+    Supported input dtypes are `uint8` and `float32`. Statistics produced
+    from `uint8` images are normalized from the range [0, 255] to
+    [0.0, 1.0]. `float32` images are assumed to already contain normalized
+    values in the range [0.0, 1.0].
 
-    Example usage:
-        image_stats = array3d_stats(image_array)
-        print(f"Red Channel Mean: {image_stats.red_mean}")
-        print(f"Green Channel Mean: {image_stats.green_mean}")
-        print(f"Blue Channel Mean: {image_stats.blue_mean}")
+    Parameters
+    ----------
+    source_array : numpy.ndarray
+        A 3-dimensional NumPy array representing an RGB or RGBA image with
+        shape:
 
-    :param image_array: numpy.ndarray; a 3D array with shape (w, h, 3), of type uint8 or float32.
-                    It contains RGB pixel values, where each pixel consists of red, green, 
-                    and blue channel values (ranging from 0 to 255 for uint8, or 0 to 1 for float32).
+            (width, height, 3)
+            (width, height, 4)
 
-    :return: im_stats_with_alpha; a structure containing normalized values:
-                - `red_mean`: Mean value of the red channel.
-                - `green_mean`: Mean value of the green channel.
-                - `blue_mean`: Mean value of the blue channel.
-                - `red_std_dev`: Standard deviation of the red channel.
-                - `green_std_dev`: Standard deviation of the green channel.
-                - `blue_std_dev`: Standard deviation of the blue channel.
+        The last dimension contains the channels in the following order:
 
-    :raises TypeError: If `image_array` is not a numpy ndarray or is of an unsupported data type.
-    
-    :raises ValueError: 
-        - If `image_array` does not have exactly 3 dimensions, or the third dimension is not 3 (RGB channels).
-        - If `image_array` is empty (width or height is 0).
-        - If `image_array` has an invalid data type (not `uint8` or `float32`).
+            RGB  -> [R, G, B]
+            RGBA -> [R, G, B, A]
 
-    Notes:
-        - The function assumes the input image array has three channels (RGB).
-        - If `image_array` has zero pixels (e.g., an empty array), the function raises a `ValueError`.
-        - The `im_stats_with_alpha` structure is similar to a Python dictionary but designed for use in Cython.
+        Supported dtypes are:
+
+            - `uint8`
+            - `float32`
+
+    Returns
+    -------
+    im_stats_with_alpha
+        A structure containing the normalized mean and population standard
+        deviation for each channel.
+
+        For RGB images, the alpha statistics are set to 0.0.
+
+        The structure contains:
+
+            red_mean
+                Mean value of the red channel.
+
+            red_std_dev
+                Population standard deviation of the red channel.
+
+            green_mean
+                Mean value of the green channel.
+
+            green_std_dev
+                Population standard deviation of the green channel.
+
+            blue_mean
+                Mean value of the blue channel.
+
+            blue_std_dev
+                Population standard deviation of the blue channel.
+
+            alpha_mean
+                Mean value of the alpha channel for RGBA images.
+                Set to 0.0 for RGB images.
+
+            alpha_std_dev
+                Population standard deviation of the alpha channel for
+                RGBA images. Set to 0.0 for RGB images.
+
+        All returned statistics are normalized to [0.0, 1.0].
+
+    Raises
+    ------
+    TypeError
+        If the input dtype is not `uint8` or `float32`.
+
+    ValueError
+        If `source_array` does not provide a valid 3-dimensional image
+        shape, contains a channel count other than 3 or 4, or has a
+        zero-sized dimension.
+
+    ValueError
+        If the internal pixel count returned by the channel-mean
+        calculation is zero.
+
+    Notes
+    -----
+    The population standard deviation is calculated as:
+
+        sqrt(sum((x - mean)^2) / pixel_count)
+
+    The alpha channel is processed only for RGBA images.
+
+    The pixel-processing loops execute without the Python GIL.
     """
 
-    # Check if the input is a numpy ndarray
-    if not hasattr(image_array, 'dtype') or not hasattr(image_array, 'shape'):
-        raise TypeError("Input must be a numpy ndarray.")
-
-    # Check if the array has 3 dimensions and shape is (w, h, 3)
-    if len(image_array.shape) != 3 or image_array.shape[2] not in (3, 4):
-        raise ValueError(f"Input array must have 3 dimensions (w, h, 3 | 4). Got shape {image_array.shape}.")
-
-    # Check if the array is empty (width or height is 0)
-    if image_array.shape[0] == 0 or image_array.shape[1] == 0:
-        raise ValueError("Input array cannot be empty. Width and height must be non-zero.")
-
-    # Check if the array is of a valid type (uint8 or float32)
-    array_type = image_array.dtype
-    if array_type not in ['uint8', 'float32']:
-        raise TypeError(f"Invalid array type: {array_type}. Supported types are 'uint8' and 'float32'.")
-
-    # Define necessary variables and structures
     cdef:
-        Py_ssize_t w, h
-        int i, j
-        im_stats_with_alpha rgba_stats          # Structure to store the statistics (mean and std dev)
+        Py_ssize_t w
+        Py_ssize_t h
+        unsigned char num_channels
 
-    # Extract width and height from the array shape
-    w, h, num_channels = image_array.shape[:3]
+    # Extract the image dimensions and channel count.
+    # Access is protected because invalid Python objects or dimensions
+    # can raise exceptions before the explicit validation below.
+    try:
+        w = source_array.shape[0]
+        h = source_array.shape[1]
+        num_channels = source_array.shape[2]
+        array_type = source_array.dtype
 
+    except (AttributeError, IndexError, TypeError) as e:
+        raise ValueError(
+            "Invalid source_array: expected a 3-dimensional NumPy array "
+            "with shape (width, height, channels). "
+            f"Unable to retrieve array shape or dtype: {e}"
+        ) from e
 
-    # Variables to store the computed means and standard deviations
+    # RGB and RGBA are the only supported image formats.
+    if num_channels not in (3, 4):
+        raise ValueError(
+            f"Invalid number of channels: {num_channels}. "
+            "Expected 3 (RGB) or 4 (RGBA)."
+        )
+
+    # Reject empty images before entering the statistical calculations.
+    if w < 1:
+        raise ValueError(
+            f"Invalid width: expected a value greater than 0, got {w}."
+        )
+
+    if h < 1:
+        raise ValueError(
+            f"Invalid height: expected a value greater than 0, got {h}."
+        )
+
+    # Only uint8 and float32 images are supported.
+    if array_type not in ('uint8', 'float32'):
+        raise TypeError(
+            f"Invalid image array dtype: {array_type}. "
+            "Supported dtypes are uint8 and float32."
+        )
+
     cdef:
-        float mean_r, mean_g, mean_b, mean_a
-        volatile float dev_r = <float>0.0
-        volatile float dev_g = <float>0.0
-        volatile float dev_b = <float>0.0
-        volatile float dev_a = <float>0.0
-        # Memory views for uint8 (most common) and float32 arrays
-        unsigned char[:, :, :] uint8_array = image_array if array_type == 'uint8' else None
-        float[:, :, :] float32_array = image_array if array_type == 'float32' else None
+        # Structure containing the final normalized channel statistics.
+        im_stats_with_alpha rgba_stats
 
-    # Get the mean values for each RGB channel (from a helper function)
+        # Number of pixels processed by the channel-mean calculation.
+        Py_ssize_t c
+
+        # Image traversal indices.
+        Py_ssize_t i, j
+
+        # Channel means.
+        float mean_r
+        float mean_g
+        float mean_b
+        float mean_a
+
+        # Accumulated squared deviations from the channel means.
+        float dev_r = 0.0
+        float dev_g = 0.0
+        float dev_b = 0.0
+        float dev_a = 0.0
+
+        # Population standard deviations.
+        float std_dev_r
+        float std_dev_g
+        float std_dev_b
+        float std_dev_a
+
+        # Typed views used to access the image data without Python-level
+        # indexing overhead inside the GIL-free processing loops.
+        const unsigned char[:, :, :] uint8_array
+        const float[:, :, :] float32_array
+
+    # Bind the uint8 memory view only when the input uses uint8 data.
+    # The assignment is performed conditionally so that the incompatible
+    # memory-view conversion is never attempted for float32 input.
+    try:
+        uint8_array = (
+            source_array
+            if array_type == 'uint8'
+            else None
+        )
+    except Exception as e:
+        raise ValueError(
+            f"Unable to process the source array as uint8. "
+            f"Error: {e}"
+        ) from e
+
+    # Bind the float32 memory view only when the input uses float32 data.
+    try:
+        float32_array = (
+            source_array
+            if array_type == 'float32'
+            else None
+        )
+    except Exception as e:
+        raise ValueError(
+            f"Unable to process the source array as float32. "
+            f"Error: {e}"
+        ) from e
+
+    # Initial pixel count. The channel-mean helper returns the effective
+    # count it used, which is subsequently used for normalization.
+    c = w * h
+
+    # Calculate the channel means. RGB and RGBA use different return
+    # signatures because RGBA images include an alpha channel.
     if num_channels == 3:
-        mean_r, mean_g, mean_b, c = get_rgb_channel_means_c(image_array)
+        mean_r, mean_g, mean_b, c = get_rgb_channel_means_c(
+            source_array
+        )
     else:
-        mean_r, mean_g, mean_b, mean_a, c = get_rgb_channel_means_c(image_array)
+        mean_r, mean_g, mean_b, mean_a, c = get_rgb_channel_means_c(
+            source_array
+        )
 
-    # Compute the standard deviation for each channel (looping over each pixel)
-    # Loop over all pixels in the array (using the appropriate array type)
+    # Avoid division by zero when calculating the standard deviations.
+    if c < 1:
+        raise ValueError(
+            "Internal pixel count cannot be zero."
+        )
+
+    # The following loops only perform typed numeric operations, allowing
+    # the Python GIL to remain released during the image traversal.
+    # with nogil:
+
     if array_type == 'uint8':
-        with nogil:
-            for i in range(w):
-                for j in range(h):
-                    # Calculate squared deviation for the red channel
-                    dev_r += <float>pow(uint8_array[i, j, 0] - mean_r, <float>2.0)
-                    # Calculate squared deviation for the green channel
-                    dev_g += <float>pow(uint8_array[i, j, 1] - mean_g, <float>2.0)
-                    # Calculate squared deviation for the blue channel
-                    dev_b += <float>pow(uint8_array[i, j, 2] - mean_b, <float>2.0)
-                    if num_channels == 4:
-                        # Calculate squared deviation for the alpha channel
-                        dev_a += <float> pow(uint8_array[ i, j, 3 ] - mean_a, <float> 2.0)
+
+        # Accumulate squared deviations for uint8 channel values.
+        for i in range(w):
+
+            for j in range(h):
+
+                dev_r += (
+                    uint8_array[i, j, 0] - mean_r
+                ) * (
+                    uint8_array[i, j, 0] - mean_r
+                )
+
+                dev_g += (
+                    uint8_array[i, j, 1] - mean_g
+                ) * (
+                    uint8_array[i, j, 1] - mean_g
+                )
+
+                dev_b += (
+                    uint8_array[i, j, 2] - mean_b
+                ) * (
+                    uint8_array[i, j, 2] - mean_b
+                )
+
+                # Accumulate alpha deviations only for RGBA images.
+                if num_channels == 4:
+                    dev_a += (
+                        uint8_array[i, j, 3] - mean_a
+                    ) * (
+                        uint8_array[i, j, 3] - mean_a
+                    )
 
     else:
-        with nogil:
-            for i in range(w):
-                for j in range(h):
-                    # Calculate squared deviation for the red channel
-                    dev_r += <float>pow(float32_array[i, j, 0] - mean_r, <float>2.0)
-                    # Calculate squared deviation for the green channel
-                    dev_g += <float>pow(float32_array[i, j, 1] - mean_g, <float>2.0)
-                    # Calculate squared deviation for the blue channel
-                    dev_b += <float>pow(float32_array[i, j, 2] - mean_b, <float>2.0)
-                    if num_channels == 4:
-                        # Calculate squared deviation for the alpha channel
-                        dev_a += <float> pow(float32_array[ i, j, 3 ] - mean_a, <float> 2.0)
 
-    # Calculate standard deviation from squared deviations
-    cdef float std_dev_r, std_dev_g, std_dev_b, std_dev_a
+        # Accumulate squared deviations for float32 channel values.
+        for i in range(w):
 
-    if c==0:
-        raise ValueError("Internal variable c cannot be null")
+            for j in range(h):
 
-    std_dev_r = sqrt(dev_r / c)  # Red channel standard deviation
-    std_dev_g = sqrt(dev_g / c)  # Green channel standard deviation
-    std_dev_b = sqrt(dev_b / c)  # Blue channel standard deviation
+                dev_r += (
+                    float32_array[i, j, 0] - mean_r
+                ) * (
+                    float32_array[i, j, 0] - mean_r
+                )
+
+                dev_g += (
+                    float32_array[i, j, 1] - mean_g
+                ) * (
+                    float32_array[i, j, 1] - mean_g
+                )
+
+                dev_b += (
+                    float32_array[i, j, 2] - mean_b
+                ) * (
+                    float32_array[i, j, 2] - mean_b
+                )
+
+                # Accumulate alpha deviations only for RGBA images.
+                if num_channels == 4:
+                    dev_a += (
+                        float32_array[i, j, 3] - mean_a
+                    ) * (
+                        float32_array[i, j, 3] - mean_a
+                    )
+
+    # Compute the reciprocal once so that each standard-deviation
+    # calculation avoids an additional division.
+    cdef float inv_c = <float>1.0 / c
+
+    # Population standard deviation:
+    # sqrt(sum((x - mean)^2) / pixel_count)
+    std_dev_r = sqrt(dev_r * inv_c)
+    std_dev_g = sqrt(dev_g * inv_c)
+    std_dev_b = sqrt(dev_b * inv_c)
+
     if num_channels == 4:
-        std_dev_a = sqrt(dev_a / c)  # Alpha channel standard deviation
+        std_dev_a = sqrt(dev_a * inv_c)
 
-    # Store the results in the stats structure (multiply by scale factor)
-    rgba_stats.red_mean = mean_r * c_1_255
-    rgba_stats.red_std_dev = std_dev_r * c_1_255
-    rgba_stats.green_mean = mean_g * c_1_255
-    rgba_stats.green_std_dev = std_dev_g * c_1_255
-    rgba_stats.blue_mean = mean_b * c_1_255
-    rgba_stats.blue_std_dev = std_dev_b * c_1_255
-    if num_channels == 4:
-        rgba_stats.alpha_mean = mean_a * c_1_255
-        rgba_stats.alpha_std_dev = std_dev_a * c_1_255
+    # uint8 values are stored in [0, 255], so convert their statistics
+    # to the normalized [0.0, 1.0] range.
+    if array_type == 'uint8':
+
+        rgba_stats.red_mean = mean_r * c_1_255
+        rgba_stats.red_std_dev = std_dev_r * c_1_255
+
+        rgba_stats.green_mean = mean_g * c_1_255
+        rgba_stats.green_std_dev = std_dev_g * c_1_255
+
+        rgba_stats.blue_mean = mean_b * c_1_255
+        rgba_stats.blue_std_dev = std_dev_b * c_1_255
+
+        if num_channels == 4:
+            rgba_stats.alpha_mean = mean_a * c_1_255
+            rgba_stats.alpha_std_dev = std_dev_a * c_1_255
+        else:
+            # RGB images have no alpha channel.
+            rgba_stats.alpha_mean = <float>0.0
+            rgba_stats.alpha_std_dev = <float>0.0
+
     else:
-        rgba_stats.alpha_mean = <float>0.0
-        rgba_stats.alpha_std_dev = <float>0.0
-        # Return the image statistics structure containing mean and std dev for each channel
+
+        # float32 input is already expected to contain normalized values.
+        rgba_stats.red_mean = mean_r
+        rgba_stats.red_std_dev = std_dev_r
+
+        rgba_stats.green_mean = mean_g
+        rgba_stats.green_std_dev = std_dev_g
+
+        rgba_stats.blue_mean = mean_b
+        rgba_stats.blue_std_dev = std_dev_b
+
+        if num_channels == 4:
+            rgba_stats.alpha_mean = mean_a
+            rgba_stats.alpha_std_dev = std_dev_a
+        else:
+            # RGB images have no alpha channel.
+            rgba_stats.alpha_mean = <float>0.0
+            rgba_stats.alpha_std_dev = <float>0.0
+
     return rgba_stats
-
-

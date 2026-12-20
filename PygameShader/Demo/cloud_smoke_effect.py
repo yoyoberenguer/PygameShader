@@ -1,141 +1,259 @@
 """
-PygameShader SMOKE DEMO
+========================================================================
+PygameShader SMOKE & CLOUD DEMO
+========================================================================
 
-This demo use the CPU power only to generate a cloud effect
+This demo demonstrates a real-time smoke and cloud effect generated
+entirely on the CPU using the PygameShader ``cloud_effect`` function.
+
+The effect is created from a continuously evolving cloud/noise field
+and rendered over a background image. A custom grayscale heatmap is used
+to convert the generated cloud density into RGB colours, while additional
+processing can be enabled to produce a brighter, softer and more
+voluminous smoke/cloud appearance.
+
+The demo also demonstrates several features of the cloud renderer:
+
+    - CPU-based cloud generation.
+    - Procedural cloud/noise animation.
+    - Custom RGB heatmap colour mapping.
+    - Cloud intensity variation.
+    - Smooth cloud filtering.
+    - Bloom processing.
+    - Fast bloom processing.
+    - Bright-pass filtering (BPF).
+    - Brightness adjustment.
+    - Real-time FPS monitoring.
+    - Rendering directly onto a Pygame Surface.
+
+The cloud intensity and BPF threshold are continuously varied during
+the demo to create a dynamic smoke-like animation.
+
+Press ``ESC`` to exit the demonstration.
+
+NOTE
+----
+The effect is intentionally calculated on the CPU and does not require
+GPU shaders. Performance therefore depends primarily on the CPU,
+image resolution, and the selected cloud-processing parameters.
+========================================================================
 """
 
-from random import uniform, randint
+from random import randint, uniform
 
 try:
     from PygameShader.Fire import cloud_effect
     from PygameShader.misc import create_line_gradient_rgb, rgb_to_int
-
 except ImportError:
-    raise ImportError("\n<PygameShader> library is missing on your system."
-          "\nTry: \n   C:\\pip install PygameShader on a window command prompt.")
+    raise ImportError(
+        "\n<PygameShader> library is missing on your system."
+        "\nTry: \n   C:\\pip install PygameShader on a Windows command prompt."
+    )
 
 try:
     import numpy
-    from numpy import uint8
 except ImportError:
-    raise ImportError("\n<numpy> library is missing on your system."
-          "\nTry: \n   C:\\pip install numpy on a window command prompt.")
+    raise ImportError(
+        "\n<numpy> library is missing on your system."
+        "\nTry: \n   C:\\pip install numpy on a Windows command prompt."
+    )
 
 # PYGAME IS REQUIRED
 try:
     import pygame
-    from pygame import Surface, RLEACCEL, QUIT, K_SPACE, BLEND_RGB_ADD, \
-        BLEND_RGB_SUB, BLEND_RGB_MULT, BLEND_RGB_MAX
-
+    from pygame import BLEND_RGB_MAX, RLEACCEL
 except ImportError:
-    raise ImportError("\n<Pygame> library is missing on your system."
-          "\nTry: \n   C:\\pip install pygame on a window command prompt.")
+    raise ImportError(
+        "\n<Pygame> library is missing on your system."
+        "\nTry: \n   C:\\pip install pygame on a Windows command prompt."
+    )
 
+
+pygame.init()
 pygame.font.init()
+
 font = pygame.font.SysFont("Arial", 15)
 
 
 def show_fps(screen_, fps_, avg_) -> list:
-    """ Show framerate in upper left corner """
+    """Display the current and average framerate in the upper-left corner."""
 
-    fps = str(f"CPU fps:{fps_:.3f}")
-    av = sum(avg_)/len(avg_) if len(avg_) > 0 else 0
-
-    fps_text = font.render(fps, True, pygame.Color("coral"))
+    fps_text = font.render(
+        f"CPU fps:{fps_:.3f}",
+        True,
+        pygame.Color("coral"),
+    )
     screen_.blit(fps_text, (10, 0))
-    if av != 0:
-        av = str(f"avg:{av:.3f}")
-        avg_text = font.render(av, True, pygame.Color("coral"))
-        screen_.blit(avg_text, (120, 0))
+
+    average = sum(avg_) / len(avg_) if avg_ else 0.0
+
+    if average:
+        average_text = font.render(
+            f"avg:{average:.3f}",
+            True,
+            pygame.Color("coral"),
+        )
+        screen_.blit(average_text, (120, 0))
+
     if len(avg_) > 200:
         avg_ = avg_[200:]
+
     return avg_
 
 
-# Set the display to 1024 x 768
+# ---------------------------------------------------------------------------
+# Display configuration
+# ---------------------------------------------------------------------------
+
 WIDTH = 800
 HEIGHT = 600
-SCREEN = pygame.display.set_mode((WIDTH, HEIGHT), pygame.FULLSCREEN | pygame.SCALED)
+
+SCREEN = pygame.display.set_mode(
+    (WIDTH, HEIGHT),
+    pygame.FULLSCREEN | pygame.SCALED,
+    )
+
 SCREEN.convert(32, RLEACCEL)
 SCREEN.set_alpha(None)
 
-pygame.init()
 
-# Load the background image
+# ---------------------------------------------------------------------------
+# Load and prepare the background image.
+# ---------------------------------------------------------------------------
 
 try:
     BACKGROUND = pygame.image.load("../Assets/img.jpg").convert()
 except FileNotFoundError:
     raise FileNotFoundError(
-        '\nImage file img.png is missing from the Assets directory.')
+        "\nImage file img.jpg is missing from the Assets directory."
+    )
 
-BACKGROUND = pygame.transform.smoothscale(BACKGROUND, (WIDTH, HEIGHT))
+BACKGROUND = pygame.transform.smoothscale(
+    BACKGROUND,
+    (WIDTH, HEIGHT),
+)
 
-image = BACKGROUND.copy()
 pygame.display.set_caption("Cloud & smoke effect")
 
-FRAME = 0
+
+# ---------------------------------------------------------------------------
+# Cloud simulation buffers.
+# ---------------------------------------------------------------------------
+
 CLOCK = pygame.time.Clock()
 GAME = True
 
+CLOUD_ARRAY = numpy.zeros(
+    (HEIGHT, WIDTH),
+    dtype=numpy.float32,
+)
 
-CLOUD_ARRAY = numpy.zeros((HEIGHT, WIDTH), dtype=numpy.float32)
 
-heatmap_rescale = numpy.zeros(256 * 2 * 3, numpy.uint32)
+# ---------------------------------------------------------------------------
+# Build the RGB heatmap used to colourize the cloud effect.
+# ---------------------------------------------------------------------------
 
-arr1 = create_line_gradient_rgb(255, (0, 0, 0), (150, 150, 150))
-arr2 = create_line_gradient_rgb(255, (255, 255, 255), (0, 0, 0))
-arr3 = numpy.concatenate((arr1, arr2), axis=None)
+heatmap_rescale = numpy.zeros(
+    256 * 2 * 3,
+    dtype=numpy.uint32,
+    )
+
+arr1 = create_line_gradient_rgb(
+    255,
+    (0, 0, 0),
+    (150, 150, 150),
+)
+
+arr2 = create_line_gradient_rgb(
+    255,
+    (255, 255, 255),
+    (0, 0, 0),
+)
+
+arr3 = numpy.concatenate(
+    (arr1, arr2),
+    axis=None,
+)
+
 i = 0
+
 for r in range(0, 1530, 3):
-    heatmap_rescale[i] = rgb_to_int(arr3[r], arr3[r + 1], arr3[r + 2])
+    heatmap_rescale[i] = rgb_to_int(
+        arr3[r],
+        arr3[r + 1],
+        arr3[r + 2],
+    )
     i += 1
 
 
+# ---------------------------------------------------------------------------
+# Main application loop.
+# ---------------------------------------------------------------------------
+
 avg = []
 bpf = 0
-delta = +0.1
+delta = 0.1
+
 while GAME:
 
-    pygame.event.pump()
+    # Process Pygame events.
     for event in pygame.event.get():
-
-        keys = pygame.key.get_pressed()
-
-        if keys[pygame.K_ESCAPE]:
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
             GAME = False
             break
 
-    # SCREEN.fill((0, 0, 0, 0))
+    # Draw the background.
     SCREEN.blit(BACKGROUND, (0, 0))
 
+    # Generate the animated CPU cloud/smoke effect.
     surface_ = cloud_effect(
-        WIDTH, HEIGHT, 3.9650 + uniform(-0.012, 0.008),
+        WIDTH,
+        HEIGHT,
+        3.9650 + uniform(-0.012, 0.008),
         heatmap_rescale,
         CLOUD_ARRAY,
-        reduce_factor_=3, cloud_intensity_=randint(0, 128),
-        smooth_=True, bloom_=True, fast_bloom_=True,
-        bpf_threshold_=bpf, low_=0, high_=WIDTH, brightness_=True,
+        reduce_factor_=3,
+        cloud_intensity_=randint(0, 64),
+        smooth_=True,
+        bloom_=True,
+        fast_bloom_=True,
+        bpf_threshold_=bpf,
+        low_=0,
+        high_=WIDTH,
+        brightness_=True,
         brightness_intensity_=-0.05,
-        transpose_=False, surface_=None, blur_=False
-    ).convert(32, RLEACCEL)
+        transpose_=False,
+        surface_=None,
+        blur_=False,
+        )
 
-    SCREEN.blit(surface_, (0, 0), special_flags=BLEND_RGB_MAX)
-    t = CLOCK.get_fps()
-    avg.append(t)
-    avg = show_fps(SCREEN, t, avg)
+    # Combine the cloud layer with the background.
+    SCREEN.blit(
+        surface_,
+        (0, 0),
+        special_flags=BLEND_RGB_MAX,
+    )
+
+    # Display FPS information.
+    fps = CLOCK.get_fps()
+    avg.append(fps)
+    avg = show_fps(SCREEN, fps, avg)
+
     pygame.display.flip()
     CLOCK.tick()
-    FRAME += 1
 
+    # Animate the bright-pass filter threshold between 0 and 45.
     bpf += delta
-    bpf = max(bpf, 45)
-    bpf = min(bpf, 0)
-    if bpf == 45:
+    bpf = max(0, min(bpf, 45))
+
+    if bpf == 45 or bpf == 0:
         delta *= -1
 
     pygame.display.set_caption(
-        "Clound & smoke effect %s fps "
-        "(%sx%s)" % (round(CLOCK.get_fps(), 2), WIDTH, HEIGHT))
+        "Cloud & smoke effect %.2f fps (%sx%s)"
+        % (CLOCK.get_fps(), WIDTH, HEIGHT)
+    )
 
-    image = BACKGROUND.copy()
+
+pygame.quit()
+

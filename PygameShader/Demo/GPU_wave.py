@@ -1,5 +1,42 @@
 """
-PygameShader GPU WAVE DEMO
+PYGAMESHADER GPU WAVE DEMO
+
+This demo demonstrates the GPU-accelerated wave distortion effect provided by
+PygameShader.
+
+The demo loads a background image and continuously applies a horizontal and
+vertical wave distortion to the image using the `wave_gpu()` function. The
+wave phase is incremented every frame, producing a smooth animated ripple
+effect across the image.
+
+The wave effect is calculated on the GPU using CuPy, allowing the image to be
+processed in parallel while maintaining real-time rendering through Pygame.
+
+The demo also displays:
+
+    - Current frames per second (FPS).
+    - Average FPS over the recent frames.
+    - The current window resolution.
+    - CUDA block and grid configuration used by the GPU effect.
+
+Controls:
+
+    ESC
+        Exit the demo.
+
+Requirements:
+
+    - Python
+    - Pygame
+    - NumPy
+    - CuPy
+    - PygameShader
+    - A CUDA-compatible NVIDIA GPU
+
+The background image `city.jpg` must be located in the `Assets` directory.
+
+The demo runs in fullscreen mode at 800x600 resolution and uses double
+buffering for smooth rendering.
 """
 
 try:
@@ -28,8 +65,8 @@ except ImportError:
 
 try:
     import PygameShader
-    from PygameShader.shader_gpu import block_grid, hsl_gpu, \
-        get_gpu_info, block_and_grid_info, area24_gpu, wave_gpu
+    from PygameShader.shader_gpu import grid_block, hsl_gpu, \
+        get_gpu_info, grid_and_block_info, area24_gpu, wave_gpu
 except ImportError:
     raise ImportError("\n<PygameShader> library is missing on your system."
                       "\nTry: \n   C:\\pip install PygameShader on a window command prompt.")
@@ -62,18 +99,18 @@ width = 800
 height = 600
 
 SCREENRECT = pygame.Rect(0, 0, width, height)
-SCREEN = pygame.display.set_mode(SCREENRECT.size, pygame.FULLSCREEN | pygame.DOUBLEBUF, 32)
+SCREEN = pygame.display.set_mode(SCREENRECT.size, pygame.DOUBLEBUF, 32)
 
 pygame.init()
 
 try:
-    background = pygame.image.load('..//Assets//city.jpg')
+    background = pygame.image.load('..//Assets//background2.jpg')
 except FileNotFoundError:
     raise FileNotFoundError(
         '\nImage file city.jpg is missing from the Assets directory.')
 
 background = pygame.transform.smoothscale(background, (width, height))
-background = background.convert(32, RLEACCEL)
+background = background.convert(32)
 # background.set_alpha(None)
 # background = background.convert(24)
 
@@ -92,8 +129,8 @@ flip = pygame.display.flip
 
 STOP_GAME = True
 
-grid, block = block_grid(width, height)
-block_and_grid_info(width, height)
+grid, block = grid_block(width, height)
+grid_and_block_info(width, height)
 
 while STOP_GAME:
 

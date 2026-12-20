@@ -24,10 +24,7 @@ results during computations, reducing the need to perform expensive operations m
 Overall, the purpose of the library is to provide tools for manipulating images at the color level, 
 either by changing palettes or creating new ones from scratch, optimizing image handling for graphical applications.
 """
-
-from PygameShader.config import __VERSION__
-
-
+import numpy
 import warnings
 
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -40,21 +37,23 @@ os.environ['PYGAME_HIDE_SUPPORT_PROMPT'] = "hide"
 try:
     cimport cython
     from cython.parallel cimport prange, parallel
+    from cpython cimport PyObject_IsInstance
 
 except ImportError:
     raise ImportError("\n<cython> library is missing on your system."
           "\nTry: \n   C:\\pip install cython on a window command prompt.")
-
 
 try:
     import pygame
     from pygame import Surface
     from pygame.surfarray import pixels3d, array_alpha, pixels_alpha, array3d, \
         make_surface, blit_array
+    from pygame.transform import smoothscale
 
 except ImportError:
     raise ImportError("\n<Pygame> library is missing on your system."
           "\nTry: \n   C:\\pip install pygame on a window command prompt.")
+
 
 try:
     from numpy import empty, uint8, float32, asarray, \
@@ -68,6 +67,8 @@ from PygameShader.misc cimport is_type_memoryview
 
 from PygameShader.config import OPENMP, THREAD_NUMBER, __VERSION__
 from libc.string cimport memcpy
+from libc.float cimport FLT_MAX
+from libc.stdlib cimport malloc, free
 
 
 cdef int THREADS = 1
@@ -77,24 +78,8 @@ if OPENMP:
 
 DEF SCHEDULE = 'static'
 
-# todo tidy up unused DEF
-DEF HALF         = 1.0/2.0
-DEF ONE_THIRD    = 1.0/3.0
-DEF ONE_FOURTH   = 1.0/4.0
-DEF ONE_FIFTH    = 1.0/5.0
-DEF ONE_SIXTH    = 1.0/6.0
-DEF ONE_SEVENTH  = 1.0/7.0
-DEF ONE_HEIGHT   = 1.0/8.0
-DEF ONE_NINTH    = 1.0/9.0
-DEF ONE_TENTH    = 1.0/10.0
-DEF ONE_ELEVENTH = 1.0/11.0
-DEF ONE_TWELVE   = 1.0/12.0
-DEF ONE_32       = 1.0/32.0
-DEF ONE_64       = 1.0/64.0
-DEF ONE_128      = 1.0/128.0
 DEF ONE_255      = 1.0/255.0
 DEF ONE_360      = 1.0/360.0
-DEF TWO_THIRD    = 2.0/3.0
 DEF ONE_1024     = 1.0/1024
 
 """
@@ -1258,6 +1243,8 @@ SILVER =_SILVER_NORMALIZED * <float>255.0
 
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1266,140 +1253,71 @@ SILVER =_SILVER_NORMALIZED * <float>255.0
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
 cpdef void palette_change(
         object image_surface,
-        object color_palette,
-        object temp_buffer
+        const unsigned char[:, ::1] color_palette,
 ):
     """
-    Apply a color palette transformation to an image in-place.
+    Replace the colors of a Pygame surface with the closest colors from a
+    specified palette.
 
-    This function modifies an image by changing its color palette. It uses a given palette 
-    to substitute the colors of the input image (represented by a Pygame surface) with new 
-    colors from the palette. The process is done in-place, meaning the original image is directly 
-    updated without the need for a new surface to be created.
+    The surface is modified in place. Each pixel is compared against every
+    palette entry using the squared Euclidean distance in RGB space. The
+    closest palette color replaces the original pixel while preserving the
+    alpha channel.
 
-    The available palettes are stored in `LIST_PALETTES` within the PygameShader project.
+    Parameters
+    ----------
+    image_surface : pygame.Surface
+        Surface whose pixels will be modified in place. The surface must
+        expose a writable BGRA pixel buffer.
+    color_palette : unsigned char[:, ::1]
+        Palette of shape ``(N, 3)`` containing RGB colors as unsigned
+        8-bit values in the range ``[0, 255]``. Each row represents a
+        palette color as ``(R, G, B)``.
 
-    Example usage:
-    ```python
-    from PygameShader.Palette import LIST_PALETTES
-    print(LIST_PALETTES.keys())
-    ```
-
-    To optimize performance, the function requires a temporary array (`temp_buffer`) that should be pre-declared 
-    before each function call. This temporary array improves efficiency by avoiding the need to allocate memory 
-    during each frame.
-
-    Example of temporary array declaration:
-    ```python
-    temp_buffer = numpy.ascontiguousarray(numpy.ndarray(
-        (SURFACE.get_width() * SURFACE.get_height(), IRIDESCENTCRYSTAL.shape[0]),
-        dtype=float32
-    ))
-    ```
-
-    :param image_surface: 
-        The Pygame surface (`pygame.Surface`) representing the image to be modified.
-        It is the input image on which the color palette will be applied.
-
-    :param color_palette: 
-        A `numpy.ndarray` containing the colors to use for the palette transformation.
-        The array format should be (w, 3), where `w` is the number of colors, and the type should be `float` 
-        with values in the range [0.0, 255.0].
-
-        Example:
-        ```python
-        from PygameShader import IRIDESCENTCRYSTAL
-        ```
-
-    :param temp_buffer: 
-        A temporary `numpy.ndarray` (contiguous array) used for optimization. 
-        It should have the shape `(rgb_array.get_width() * rgb_array.get_height(), 
-        len(color_palette.shape[0]))` 
-        and type `float32`. This array should be pre-allocated before calling the function to improve performance 
-        by avoiding reallocation every frame.
-
-        Example:
-        ```python
-        temp_buffer = numpy.ascontiguousarray(numpy.ndarray(
-            (SURFACE.get_width() * SURFACE.get_height(), IRIDESCENTCRYSTAL.shape[0]),
-            dtype=float32
-        ))
-        ```
-
-    :return: 
-        None. This function modifies the `rgb_array` in-place.
-
-    :raises ValueError: 
-        If the input surface is not compatible or if an invalid palette is provided.
-    :raises TypeError:    
+    Raises
+    ------
+    TypeError
+        If ``image_surface`` is not a ``pygame.Surface``.
+    ValueError
+        If the surface buffer cannot be accessed or is incompatible.
     """
 
+    # Validate that the input object is a Pygame Surface.
     if not isinstance(image_surface, Surface):
         raise TypeError(
-            f"Invalid type for argument 'rgb_array'. Expected a valid pygame.Surface instance, "
-            f"but got {type(image_surface).__name__}. Please ensure you pass a valid Pygame Surface object."
-        )
-
-    if not isinstance(color_palette, ndarray):
-        raise TypeError(
-            f"Invalid type for argument 'color_palette'. Expected a numpy.ndarray, "
-            f"but got {type(color_palette).__name__}. Please provide a numpy array containing the color palette."
-        )
-
-    if not isinstance(temp_buffer, ndarray):
-        raise TypeError(
-            f"Invalid type for argument 'temp_buffer'. Expected a numpy.ndarray, "
-            f"but got {type(temp_buffer).__name__}. Please pass a numpy array for the temporary buffer."
-        )
-
-    if not temp_buffer.flags[ 'C_CONTIGUOUS' ]:
-        raise TypeError(
-            "Argument 'temp_buffer' must be a contiguous array (C_CONTIGUOUS). "
-            "This means the memory layout must be contiguous, which is required for optimal performance. "
-            "Ensure that the array passed is contiguous using numpy.ascontiguousarray() if needed."
-        )
-
-    # Ensure both 'temp_buffer' and 'color_palette' are of dtype float32
-    if temp_buffer.dtype != float32 or color_palette.dtype != float32:
-        raise ValueError(
-            "Both 'temp_buffer' and 'color_palette' must be of type numpy.float32. "
-            "Found 'temp_buffer' dtype: '%s', and 'color_palette' dtype: '%s'." %
-            (temp_buffer.dtype, color_palette.dtype)
+            f"'image_surface' must be a pygame.Surface, "
+            f"not {type(image_surface).__name__}."
         )
 
     cdef:
-        unsigned char [:, :, :] rgb_array
-        float [:, :] palette = color_palette
-        float[:, ::1] tmp_buffer = temp_buffer
-        Py_ssize_t w, h, p_length
+        # Writable view of the surface pixel buffer (BGRA layout).
+        unsigned char[::1] rgb_array
+        unsigned short int bytesize = image_surface.get_bytesize()
 
+
+    # Obtain direct access to the surface pixel buffer.
     try:
-        rgb_array = image_surface.get_view('3')
+        rgb_array = image_surface.get_buffer()
+
     except (pygame.error, ValueError):
         raise ValueError(
-            "Failed to get a valid view from 'rgb_array'. Ensure the surface is a valid "
-            "Pygame Surface with a compatible format."
+            "Failed to obtain a writable pixel buffer from 'image_surface'. "
+            "Ensure it is a valid pygame.Surface with a compatible pixel format."
         )
 
-    w, h = rgb_array.shape[ 0 ], rgb_array.shape[ 1 ]
-    p_length = <object> color_palette.shape[ 0 ]
+    # Total number of bytes in the pixel buffer.
+    cdef Py_ssize_t dst_length = len(rgb_array)
 
-    # Check if the dimensions of the 'rgb_array' and 'tmp_buffer' match
-    if w * h!= temp_buffer.shape[ 0 ]:
-        raise ValueError(
-            f"Dimension mismatch between 'rgb_array' and 'temp_buffer'. "
-            f"The 'rgb_array' array has shape {(<object>rgb_array).shape} while the 'temp_buffer' array has shape "
-            f"{(<object>temp_buffer).shape}. "
-            f"Please ensure both arrays have the same height, width, and number of dimensions."
-        )
-
-    # Now call the palette change function
-    palette_change_c(w, h, p_length, rgb_array, palette, tmp_buffer)
+    # Replace each pixel with the nearest color from the palette.
+    palette_change_c(dst_length, rgb_array, color_palette, bytesize)
 
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1408,105 +1326,104 @@ cpdef void palette_change(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
 cdef inline void palette_change_c(
-        const Py_ssize_t w,
-        const Py_ssize_t h,
-        const Py_ssize_t p_length,
-        unsigned char [:, :, :] rgb_array,
-        const float [:, :] color_palette,
-        float [:, ::1] temp_buffer
-        )nogil:
+        const Py_ssize_t length,
+        unsigned char[::1] rgb_array,
+        const unsigned char[:, ::1] color_palette,
+        const unsigned short int bytesize
+        ) nogil:
     """
-    Change the colors of an image by matching each pixel to the closest color in a given palette.
+    Replace each pixel in a BGRA image with the closest color from a
+    predefined palette.
 
-    This function calculates the Euclidean distance between the RGB values of each pixel
-    in the input image and the colors in the provided palette. The pixel is then replaced
-    with the palette color that has the smallest distance.
+    The function performs nearest-neighbor color quantization in RGB space.
+    Each pixel is compared with every palette color using the squared
+    Euclidean distance
 
-    The input color palette is expected to be in RGB format with values in the range of [0.0, 255.0].
+        d² = (R - Rp)² + (G - Gp)² + (B - Bp)²
 
-    Parameters:
-    -----------
-    rgb_array : numpy.ndarray
-        A 3D array representing the RGB values of the image, with shape (width, height, 3).
-        The dtype should be uint8, and the pixel values should be in the range [0, 255].
+    where ``(R, G, B)`` is the pixel color and ``(Rp, Gp, Bp)`` is a palette
+    color. The palette color with the smallest distance replaces the
+    original pixel. The alpha channel is preserved.
 
-    color_palette : numpy.ndarray
-        A 2D array containing the RGB colors to substitute for the image pixels, with shape (num_colors, 3).
-        The dtype should be float, with RGB values in the range [0.0, 255.0].
+    Parameters
+    ----------
+    length : Py_ssize_t
+        Total number of bytes in ``rgb_array``. The buffer must contain
+        ``bytesize`` bytes per pixel (typically 4 for BGRA).
+    rgb_array : unsigned char[::1]
+        Writable contiguous image buffer in BGRA format. Modified in place.
+    color_palette : unsigned char[:, ::1]
+        Palette of shape ``(N, 3)`` containing RGB colors as unsigned
+        8-bit values. Each row is ``(R, G, B)``.
+    bytesize : unsigned short int
+        Number of bytes per pixel. For BGRA images this is typically 4.
 
-    temp_buffer : numpy.ndarray
-        A 2D contiguous array of shape (width * height, num_colors), used to store the squared distances
-        between each image pixel and each color in the palette. The dtype should be float32 for performance reasons.
-        This buffer helps avoid reallocation in each frame and speeds up the calculation.
-
-    Notes:
-    ------
-    - The algorithm computes the Euclidean distance between the current pixel's RGB 
-        values and all colors in the palette.
-    - The color with the smallest distance is chosen to replace the original pixel.
-    - The current implementation assumes that only the first closest color will be selected, 
-        even if multiple colors have the same distance.
-    - This function is optimized for multi-threading and uses OpenMP-style parallelization to speed up the process.
-
-    Example:
-    --------
-    # Using the function to change an image's colors based on a predefined palette
-    from PygameShader import IRIDESCENTCRYSTAL
-
-    # Create temporary buffer
-    tmp_buffer = numpy.ascontiguousarray(
-    numpy.zeros((image_width * image_height, len(IRIDESCENTCRYSTAL)), dtype=numpy.float32))
-
-    # Call palette_change_c to apply the color transformation
-    palette_change_c(image_surface, IRIDESCENTCRYSTAL, tmp_buffer)
+    Notes
+    -----
+    - Uses nearest-neighbor color quantization in RGB space.
+    - Squared Euclidean distance is used to avoid the cost of ``sqrt()``,
+      since only relative distances are required.
+    - The alpha channel is preserved.
+    - Pixels are processed independently, making the algorithm suitable
+      for parallel execution.
     """
 
     cdef:
-        Py_ssize_t i, j, k
-        const float *p2
-        float *p3
-        float min_v  # Minimum distance found for the current pixel
-        unsigned int index  # Index of the closest color in the palette
-        unsigned int tmp_index  # Flat index used for accessing the 1D temp_buffer
+        Py_ssize_t i, k
+        const unsigned char *p2
+        unsigned int min_v
+        unsigned int index
+        int dr, dg, db
+        unsigned int d
 
-    # Parallelize the pixel processing across multiple threads
-    with nogil:
-        for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):  # Process each row (y-axis)
+        unsigned char *pix
+        Py_ssize_t size = length // bytesize      # Number of BGRA pixels.
+        Py_ssize_t pal_size = color_palette.shape[0]
 
-            for i in range(w):  # Process each column (x-axis)
+    # Process each pixel independently.
+    for i in prange(size, schedule=SCHEDULE, num_threads=THREADS):
 
-                tmp_index = j * w + i  # Flatten 2D coordinates (i, j) into 1D index
+        # Pointer to the current BGRA pixel.
+        pix = &rgb_array[i * bytesize]
 
-                # Retrieve the RGB values for the current pixel
-                p3 = &temp_buffer[ tmp_index, 0 ]
+        # Initialize the minimum distance with the largest possible value.
+        min_v = 0xffffffff
+        index = 0
 
-                for k in range(p_length): #, schedule=SCHEDULE, num_threads=THREADS):
+        # Find the nearest palette color.
+        for k in range(pal_size):
 
-                    p2 = &color_palette[ k, 0 ]
+            # Palette colors are stored as RGB.
+            p2 = &color_palette[k, 0]
 
-                    (p3 + k)[ 0 ] = (<float>rgb_array[ i, j, 0 ] - <float>p2[ 0 ]) ** 2 + \
-                                         (<float>rgb_array[ i, j, 1 ] - <float>(p2 + 1)[ 0 ]) ** 2 + \
-                                         (<float>rgb_array[ i, j, 2 ] - <float>(p2 + 2)[ 0 ]) ** 2
+            # Compare the pixel and palette colors in RGB space.
+            # The surface stores pixels as BGRA, so the red and blue
+            # components are accessed accordingly.
+            dr = <int>pix[2] - <int>p2[0]   # Red
+            dg = <int>pix[1] - <int>p2[1]   # Green
+            db = <int>pix[0] - <int>p2[2]   # Blue
 
-                # Find the index of the closest color in the palette by checking the minimum distance
-                index = 0
+            # Squared Euclidean distance:
+            # d² = (ΔR)² + (ΔG)² + (ΔB)²
+            d = <unsigned int>(dr * dr + dg * dg + db * db)
 
-                min_v = p3[0]
-                for k in range(1, p_length):  # Start from the second color, as the first is already selected
+            if d < min_v:
+                min_v = d
+                index = k
 
-                    if (p3 + k)[ 0 ] < min_v:
-                        min_v = (p3 + k)[ 0 ]
-                        index = k
-
-                # Replace the current pixel's RGB values with the closest palette color
-                rgb_array[ i, j, 0 ] = <unsigned char>color_palette[index, 0]
-                rgb_array[ i, j, 1 ] = <unsigned char>color_palette[index, 1]
-                rgb_array[ i, j, 2 ] = <unsigned char>color_palette[index, 2]
-
-
+        # Replace the pixel with the nearest palette color.
+        # The palette is RGB whereas the surface is BGRA, so the red
+        # and blue components are swapped during the copy.
+        p2 = &color_palette[index, 0]
+        pix[0] = p2[2]   # Blue
+        pix[1] = p2[1]   # Green
+        pix[2] = p2[0]   # Red
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1515,56 +1432,146 @@ cdef inline void palette_change_c(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef inline object make_palette(
-        const int width,
-        const float fh,
-        const float fs,
-        const float fl
+@cython.optimize.use_switch(True)
+cpdef void palette_quantize_cielab(
+    object image_surface,
+    const unsigned char[:, ::1] color_palette,
 ):
     """
-    Create a palette of rgb color values mapped from hsl
+    Quantize the colors of a Pygame surface using the nearest colors from
+    a predefined RGB palette in the CIE L*a*b* color space.
 
-    This function generates a palette of RGB colors based on the given parameters.
-    The colors are derived from HSL (Hue, Saturation, Lightness) space and then converted to RGB.
-    Each color's hue is scaled by the `fh` factor, saturation is clipped to a maximum of 
-    `fs` (with a maximum value of 255.0), and lightness is clipped to a maximum of `fl`
-    (also with a maximum value of 255.0).
+    The surface is modified in place. Each pixel is converted from sRGB to
+    CIELAB and compared with every palette color. The palette is converted
+    to CIELAB once before processing begins. The nearest palette color is
+    selected using the squared CIE76 distance
 
-    Example:
-        # Create a palette of 256 colors where:
-        # - Hue is scaled by a factor of 6
-        # - Saturation is fixed at 255
-        # - Lightness is scaled by a factor of 2
-        palette = make_palette(256, 6, 255, 2)
+        d² = (ΔL*)² + (Δa*)² + (Δb*)²
 
-        # Another palette with different settings:
-        palette = make_palette(256, 4, 255, 2)
+    The selected palette color replaces the original pixel while the alpha
+    channel, when present, is preserved.
 
-    :param width  : 
-        int, The number of colors (palette size) to generate.
-    
-    :param fh     : 
-        float, A factor by which to scale the hue value for each color.
-        
-    :param fs     : 
-        float, The saturation value, which must be in the range (0.0 ... 255.0). 
-        This limits the saturation intensity.
-        
-    :param fl     : 
-        float, A factor by which to scale the lightness value for each color.
-        
-    :return       : 
-        numpy.ndarray, A 1D array of RGB color values corresponding to the generated palette.
+    Parameters
+    ----------
+    image_surface : pygame.Surface
+        Pygame surface to quantize.
 
-    Notes:
-        The function relies on converting from HSL to RGB, applying the specified factors and clipping values.
-        The output is a NumPy array, which can be directly used for visualization or further processing.
+        Supported pixel formats are
+
+        - 24-bit BGR
+        - 32-bit BGRA
+
+        The surface is modified in place.
+
+    color_palette : unsigned char[:, ::1]
+        Palette of shape ``(N, 3)`` containing 8-bit RGB colors.
+
+        Each row contains one color::
+
+            [R, G, B]
+
+    Raises
+    ------
+    TypeError
+        If ``image_surface`` is not a ``pygame.Surface``.
+
+    ValueError
+        If the palette is empty, the surface pixel format is unsupported,
+        or a writable pixel buffer cannot be obtained.
+
+    Notes
+    -----
+    - The palette is converted to CIE L*a*b* once before processing.
+    - Pixel comparison is performed in perceptual CIELAB space rather
+      than RGB space.
+    - The operation is performed in place.
+    - Pixel processing is internally parallelized using ``prange``.
     """
 
-    return asarray(make_palette_c(width, fh, fs, fl))
+    # ------------------------------------------------------------------
+    # Validate the input object.
+    #
+    # Direct access to the underlying pixel buffer requires a genuine
+    # pygame.Surface instance.
+    # ------------------------------------------------------------------
+    if not isinstance(image_surface, Surface):
+        raise TypeError(
+            f"'image_surface' must be a pygame.Surface, "
+            f"not {type(image_surface).__name__}."
+        )
+
+    cdef:
+        # Writable view of the surface pixel buffer (BGR/BGRA).
+        unsigned char[::1] rgb_array
+
+        # Bytes per pixel.
+        unsigned short int bytesize = image_surface.get_bytesize()
+
+        # Number of palette colors.
+        unsigned int pal_size = color_palette.shape[0]
+
+        unsigned int i
+
+    # Validate the palette.
+    if pal_size <= 0:
+        raise ValueError("Palette must contain at least one color.")
+
+    # Only 24-bit (BGR) and 32-bit (BGRA) surfaces are supported.
+    if bytesize not in (3, 4):
+        raise ValueError(
+            "Unsupported pixel size: bytesize must be "
+            "3 (BGR) or 4 (BGRA)."
+        )
+
+    # Allocate a temporary palette matching the surface pixel stride.
+    #
+    # For 32-bit surfaces an unused alpha component is appended so the
+    # palette and image share the same memory layout.
+    cdef unsigned char[:, ::1] adj_color_palette = numpy.empty(
+        (pal_size, 4),
+        dtype=uint8,
+        order='C'
+    )
+
+    if bytesize == 4:
+
+        # Copy the RGB palette and initialize the alpha channel.
+        # The alpha component is ignored by the quantizer.
+        for i in range(pal_size):
+            adj_color_palette[i, 0] = color_palette[i, 0]
+            adj_color_palette[i, 1] = color_palette[i, 1]
+            adj_color_palette[i, 2] = color_palette[i, 2]
+            adj_color_palette[i, 3] = 255
+
+    # Obtain a writable view of the surface pixel buffer.
+    # No pixel copy is created.
+    try:
+        rgb_array = image_surface.get_buffer()
+
+    except (pygame.error, ValueError):
+        raise ValueError(
+            "Failed to obtain a writable pixel buffer from "
+            "'image_surface'. Ensure it is a valid pygame.Surface "
+            "with a compatible pixel format."
+        )
+
+    # Total size of the pixel buffer in bytes.
+    cdef Py_ssize_t dst_length = len(rgb_array)
+
+
+    # Quantize the image using nearest-neighbor search in CIELAB space.
+    palette_quantize_cielab_c(
+        dst_length,
+        rgb_array,
+        color_palette if bytesize == 3 else adj_color_palette,
+        bytesize
+    )
 
 
 
+
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1573,87 +1580,763 @@ cpdef inline object make_palette(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cdef inline unsigned int [::1] make_palette_c(
-        const int width,
-        const float fh,
-        const float fs,
-        const float fl):
+@cython.optimize.use_switch(True)
+@cython.cfunc
+cdef inline void rgb_to_lab(
+        float * red,
+        float * green,
+        float * blue
+) nogil:
     """
-    Create a palette of rgb color values mapped from hsl (hue, saturation, lightness)
+    Convert an sRGB color triplet to CIE L*a*b*.
 
-    This function generates a palette of RGB colors based on the HSL 
-    (Hue, Saturation, Lightness) color model.
-    Each color in the palette is calculated using the following transformations:
-    - The hue (`h`) is scaled by the `fh` factor.
-    - The saturation (`s`) is clipped to the `fs` maximum value (range 0 to 255).
-    - The lightness (`l`) is clipped to the `fl` maximum value (range 0 to 255).
+    Parameters
+    ----------
+    red : float*
+        Pointer to the red channel value.
+        Input range: [0, 255].
+        Output range: L* component [0, 100].
 
-    The resulting HSL values are converted to RGB, which are then represented as integer values in a 1D array. 
-    This palette is designed to be used for generating color gradients, color maps, or visual effects.
+    green : float*
+        Pointer to the green channel value.
+        Input range: [0, 255].
+        Output range: a* component approximately [-128, 127].
 
-    Example:
-        # Create a palette of 256 colors:
-        # - Hue is scaled by a factor of 6
-        # - Saturation is fixed at 255
-        # - Lightness is scaled by a factor of 2
-        palette = make_palette_c(256, 6, 255, 2)
+    blue : float*
+        Pointer to the blue channel value.
+        Input range: [0, 255].
+        Output range: b* component approximately [-128, 127].
 
-    :param width  : 
-        int, The number of colors (palette size) to generate.
-    
-    :param fh     : 
-        float, Hue scaling factor.
-    
-    :param fs     : 
-        float, Saturation scaling factor (must be in the range 0 to 255).
-    
-    :param fl     : 
-        float, Lightness scaling factor (must be in the range 0 to 255).
-    
-    :return       : 
-        unsigned int [::1], A 1D array of RGB color values represented as 32-bit unsigned integers.
+    Notes
+    -----
+    The conversion follows the standard sRGB -> XYZ -> CIELAB pipeline:
 
-    Notes:
-        - The palette is constructed as an array of RGB integer values, 
-          where each value is a packed 32-bit integer.
-        - The `struct_hsl_to_rgb` function is used to convert HSL values to RGB.
-        - The RGB values are then scaled to fit the 0-255 range and packed into a single integer.
-        - The `pygame.Surface` object that would be returned in some use cases is
-          implied but not directly returned here.
+        8-bit sRGB
+            |
+            v
+        normalized sRGB [0,1]
+            |
+            v
+        linear RGB
+            |
+            v
+        XYZ tristimulus values (D65 illuminant)
+            |
+            v
+        CIE L*a*b*
+
+    The input values are modified in place:
+
+        red   -> L*
+        green -> a*
+        blue  -> b*
+
+    The XYZ conversion uses the D65 reference white:
+
+        Xn = 0.95047
+        Yn = 1.00000
+        Zn = 1.08883
+
+    This function is declared ``nogil`` and performs no Python operations.
     """
 
-    # Ensure the width is a positive integer
-    assert width > 0, "Argument width should be > 0, got %s" % width
-
-    # Declare local variables and set up the palette array to store RGB values
     cdef:
-        unsigned int [::1] palette = empty(width, uint32)
-        int x
+        # XYZ tristimulus values.
+        double X, Y, Z
+
+        # Linear RGB values.
+        double r, g, b
+
+        # Intermediate values for the XYZ -> Lab transform.
+        double fx, fy, fz
+
+        # Temporary variable used during piecewise conversion.
+        double t
+
+
+    # ------------------------------------------------------------------
+    # Step 1:
+    # Convert 8-bit RGB values to normalized sRGB values.
+    #
+    # Input:
+    #     R,G,B in [0,255]
+    #
+    # Output:
+    #     r,g,b in [0,1]
+    # ------------------------------------------------------------------
+    r = red[ 0 ] * ONE_255
+    g = green[ 0 ] * ONE_255
+    b = blue[ 0 ] * ONE_255
+
+    # ------------------------------------------------------------------
+    # Step 2:
+    # Convert nonlinear sRGB values to linear RGB.
+    #
+    # The sRGB transfer function is piecewise:
+    #
+    #     C / 12.92                         if C <= 0.04045
+    #
+    #     ((C + 0.055) / 1.055)^2.4         otherwise
+    #
+    # Linear RGB is required before applying the RGB -> XYZ matrix.
+    # ------------------------------------------------------------------
+    if r <= 0.04045:
+        r /= 12.92
+    else:
+        r = pow((r + 0.055) / 1.055, 2.4)
+
+    if g <= 0.04045:
+        g /= 12.92
+    else:
+        g = pow((g + 0.055) / 1.055, 2.4)
+
+    if b <= 0.04045:
+        b /= 12.92
+    else:
+        b = pow((b + 0.055) / 1.055, 2.4)
+
+    # ------------------------------------------------------------------
+    # Step 3:
+    # Convert linear RGB to XYZ tristimulus values.
+    #
+    # Matrix coefficients correspond to:
+    #
+    #     sRGB primaries
+    #     D65 white point
+    #
+    # XYZ values are normalized relative to the reference white below.
+    # ------------------------------------------------------------------
+    X = r * 0.4124564 + g * 0.3575761 + b * 0.1804375
+    Y = r * 0.2126729 + g * 0.7151522 + b * 0.0721750
+    Z = r * 0.0193339 + g * 0.1191920 + b * 0.9503041
+
+    # ------------------------------------------------------------------
+    # Step 4:
+    # Normalize XYZ by the D65 reference white.
+    #
+    # This produces the normalized values used by the CIELAB transform.
+    # ------------------------------------------------------------------
+    X /= 0.95047
+    Y /= 1.00000
+    Z /= 1.08883
+
+    # ------------------------------------------------------------------
+    # Step 5:
+    # Convert XYZ to the nonlinear Lab helper functions:
+    #
+    #     f(t) = cbrt(t)                       if t > epsilon
+    #
+    #     f(t) = 7.787*t + 16/116              otherwise
+    #
+    # where:
+    #
+    #     epsilon = 0.008856
+    #
+    # ------------------------------------------------------------------
+    t = X
+    if t > 0.008856:
+        fx = pow(t, 1.0 / 3.0)
+    else:
+        fx = 7.787 * t + 16.0 / 116.0
+
+    t = Y
+    if t > 0.008856:
+        fy = pow(t, 1.0 / 3.0)
+    else:
+        fy = 7.787 * t + 16.0 / 116.0
+
+    t = Z
+    if t > 0.008856:
+        fz = pow(t, 1.0 / 3.0)
+    else:
+        fz = 7.787 * t + 16.0 / 116.0
+
+    # ------------------------------------------------------------------
+    # Step 6:
+    # Compute final CIELAB components.
+    #
+    #     L* = 116*f(Y) - 16
+    #
+    #     a* = 500*(f(X) - f(Y))
+    #
+    #     b* = 200*(f(Y) - f(Z))
+    #
+    # Store results back into the input memory:
+    #
+    #     red   -> L*
+    #     green -> a*
+    #     blue  -> b*
+    # ------------------------------------------------------------------
+    red[ 0 ] = <float> (116.0 * fy - 16.0)
+    green[ 0 ] = <float> (500.0 * (fx - fy))
+    blue[ 0 ] = <float> (200.0 * (fy - fz))
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+cdef inline void palette_to_cielab(
+    const unsigned char *color_palette,
+    const Py_ssize_t palette_size,
+    float *lab_palette,
+    const unsigned short int bytesize
+) nogil:
+    """
+    Convert a palette of 8-bit RGB colors from sRGB to CIE L*a*b*.
+
+    Each palette entry is converted once from sRGB to CIELAB and stored
+    in a preallocated floating-point buffer. The converted palette can
+    then be reused for efficient nearest-neighbor searches in CIELAB
+    space.
+
+    Parameters
+    ----------
+    color_palette : const unsigned char*
+        Pointer to a contiguous palette buffer.
+
+        Each palette entry occupies ``bytesize`` bytes. The first three
+        bytes must contain the RGB components::
+
+            [R, G, B]
+
+        Any remaining bytes (for example an alpha channel) are ignored.
+
+    palette_size : Py_ssize_t
+        Number of colors in the palette.
+
+    lab_palette : float*
+        Pointer to a preallocated output buffer containing at least
+        ``palette_size * bytesize`` floating-point values.
+
+        The converted colors are stored as consecutive CIELAB triplets::
+
+            [L*, a*, b*, ...]
+
+        using the same stride (``bytesize``) as the input palette.
+
+    bytesize : unsigned short int
+        Number of bytes per palette entry. Typically 3 (RGB) or
+        4 (RGBA/BGRA).
+
+    Notes
+    -----
+    - Conversion follows the standard color-space pipeline::
+
+          sRGB → Linear RGB → XYZ (D65) → CIE L*a*b*
+
+    - The input palette is not modified.
+    - No dynamic memory allocation is performed.
+    - The function is ``nogil`` and is thread-safe provided that
+      different threads write to distinct regions of ``lab_palette``.
+    """
+
+    cdef:
+        # Temporary color components.
+        # Initially store RGB values and are overwritten with the
+        # corresponding CIELAB components by rgb_to_lab().
+        float r, g, b
+
+        # Pointer to the current palette entry.
+        const unsigned char *p
+
+        # Palette index.
+        Py_ssize_t k
+
+
+    # Convert each palette color from sRGB to CIELAB.
+    #
+    # Input:
+    #
+    #     [R, G, B]
+    #
+    # Output:
+    #
+    #     [L*, a*, b*]
+    #
+    for k in range(palette_size):
+
+        # Pointer to the current palette entry.
+        p = color_palette + bytesize * k
+
+        # Load the RGB components.
+        r = p[0]
+        g = p[1]
+        b = p[2]
+
+        # Convert RGB to CIELAB in place.
+        rgb_to_lab(&r, &g, &b)
+
+        # Store the converted CIELAB components.
+        lab_palette[bytesize * k + 0] = r
+        lab_palette[bytesize * k + 1] = g
+        lab_palette[bytesize * k + 2] = b
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+cdef inline void palette_quantize_cielab_c(
+    const Py_ssize_t length,
+    unsigned char[::1] rgb_array,
+    const unsigned char[:, ::1] color_palette,
+    const unsigned short int bytesize
+)nogil:
+    """
+    Quantize the colors of an image using the nearest colors from a
+    predefined RGB palette in the CIE L*a*b* color space.
+    
+    Each pixel is converted from sRGB to CIELAB and compared with every
+    palette color. The palette is converted to CIELAB once before image
+    processing begins. The nearest palette color is selected using the
+    squared CIE76 distance
+    
+        d² = (ΔL*)² + (Δa*)² + (Δb*)²
+    
+    The selected palette color replaces the original pixel while the alpha
+    channel, when present, is preserved.
+    
+    Parameters
+    ----------
+    length : Py_ssize_t
+        Total number of bytes in ``rgb_array``.
+    
+        The number of pixels is computed as::
+    
+            length // bytesize
+    
+    rgb_array : unsigned char[::1]
+        Writable contiguous image buffer.
+    
+        Pixels are stored as
+    
+        - ``bytesize == 3`` : ``[B, G, R]``
+        - ``bytesize == 4`` : ``[B, G, R, A]``
+    
+        The buffer is modified in place. Only the color channels are
+        replaced.
+    
+    color_palette : unsigned char[:, ::1]
+        Palette of shape ``(N, 3)`` containing 8-bit RGB colors.
+    
+    bytesize : unsigned short int
+        Number of bytes per pixel.
+    
+        Supported values are
+    
+        - 3 : BGR
+        - 4 : BGRA
+    
+    Notes
+    -----
+    - The RGB palette is converted to CIE L*a*b* once and stored in a
+      temporary contiguous buffer.
+    - Each image pixel is converted independently to CIELAB.
+    - Nearest-neighbor search uses the squared CIE76 distance, avoiding
+      the cost of computing a square root.
+    - Pixels are processed independently and are therefore suitable for
+      parallel execution with ``prange``.
+    - When ``bytesize == 4``, the alpha channel is preserved.
+    """
+
+
+    cdef:
+        # Pixel and palette indices.
+        Py_ssize_t i, k
+
+        # Pointer to the first component (L*) of the current Lab palette color.
+        const float *p2
+
+        # Pointer to the current RGB palette color.
+        const unsigned char *p3
+
+        # Current best distance and palette index.
+        float min_v
+        unsigned int index
+
+        # Lab distance components.
+        float dL, da, db
+        float d
+
+        # Temporary Lab pixel values.
+        #
+        # Before conversion:
+        #     L -> R
+        #     a -> G
+        #     b -> B
+        #
+        # After rgb_to_lab():
+        #     L -> L*
+        #     a -> a*
+        #     b -> b*
+        float L, a, b
+
+        # Pointer to current BGRA pixel.
+        unsigned char *pix
+
+        # Number of pixels in the image and number of palette colors.
+        Py_ssize_t size = length // bytesize
+        Py_ssize_t pal_size = color_palette.shape[0]
+
+
+    # ------------------------------------------------------------------
+    # Convert the RGB palette to CIELAB.
+    #
+    # The palette is converted only once because every image pixel will be
+    # compared against these same colors.
+    #
+    # Input:
+    #
+    #     color_palette:
+    #         [R,G,B]
+    #
+    # Output:
+    #
+    #     lab_palette:
+    #         [L*,a*,b*]
+    # ------------------------------------------------------------------
+    # cdef float[:, ::1] lab_palette = empty(
+    #     (pal_size, 3),
+    #     dtype=float32,
+    #     order='C'
+    # )
+
+    cdef float *lab_palette = NULL
+
+    try:
+        lab_palette = <float *> malloc(pal_size * bytesize * sizeof(float))
+
+        # Allocation failed: insufficient memory for the temporary CIELAB palette.
+        if lab_palette == NULL:
+            with gil:
+                raise MemoryError()
+
+        palette_to_cielab(
+            &color_palette[0, 0],
+            pal_size,
+            lab_palette,
+            bytesize
+        )
+
+
+        # ------------------------------------------------------------------
+        # Process pixels in parallel.
+        #
+        # Each pixel is independent:
+        #
+        #     BGRA
+        #       |
+        #       v
+        #     RGB
+        #       |
+        #       v
+        #     CIELAB
+        #       |
+        #       v
+        #     nearest Lab palette color
+        #       |
+        #       v
+        #     RGB replacement
+        #
+        # ------------------------------------------------------------------
+
+
+        for i in prange(
+            size,
+            schedule=SCHEDULE,
+            num_threads=THREADS
+        ):
+
+            # Pointer to current BGRA pixel.
+            pix = &rgb_array[i * bytesize]
+
+
+            # ----------------------------------------------------------
+            # Initialize nearest-neighbor search.
+            # ----------------------------------------------------------
+            min_v = FLT_MAX
+            index = 0
+
+
+            # ----------------------------------------------------------
+            # Convert BGRA pixel to RGB.
+            #
+            # Surface layout:
+            #
+            #     pix[0] = Blue
+            #     pix[1] = Green
+            #     pix[2] = Red
+            #
+            # rgb_to_lab() expects:
+            #
+            #     Red, Green, Blue
+            #
+            # so the channels are reordered here.
+            # ----------------------------------------------------------
+            L = pix[2]
+            a = pix[1]
+            b = pix[0]
+
+
+            # Convert pixel RGB to CIELAB.
+            rgb_to_lab(&L, &a, &b)
+
+
+            # ----------------------------------------------------------
+            # Find closest palette color in Lab space.
+            # ----------------------------------------------------------
+            for k in range(pal_size):
+
+                # Pointer to Lab palette entry:
+                #
+                #     [L*, a*, b*]
+                #
+                p2 = &lab_palette[ k * bytesize ]
+
+
+                # Compute squared CIE76 distance.
+                dL = L - p2[0]
+                da = a - p2[1]
+                db = b - p2[2]
+
+                d = dL*dL + da*da + db*db
+
+
+                # Keep closest palette entry.
+                if d < min_v:
+                    min_v = d
+                    index = k
+
+
+            # ----------------------------------------------------------
+            # Write selected RGB palette color back to the BGRA surface.
+            #
+            # Palette layout:
+            #
+            #     [R,G,B]
+            #
+            # Surface layout:
+            #
+            #     [B,G,R,A]
+            #
+            # Alpha (pix[3]) is intentionally untouched.
+            # ----------------------------------------------------------
+            p3 = &color_palette[index, 0]
+
+            pix[0] = p3[2]   # Blue
+            pix[1] = p3[1]   # Green
+            pix[2] = p3[0]   # Red
+    finally:
+        # Release the temporary CIELAB palette buffer.
+        free(lab_palette)
+
+
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+cpdef inline np.ndarray[np.uint8_t, ndim=1] make_palette(
+    const int palette_size,
+    const float hue_scale,
+    const float saturation,
+    const float lightness_scale
+):
+    """
+    Generate an RGB palette from the HSL color space.
+
+    This function creates a palette containing ``palette_size`` RGB colors by
+    sampling the HSL color space and converting each HSL color to RGB. The hue
+    component is multiplied by ``hue_scale``, while the saturation is fixed to
+    ``saturation`` and the lightness is scaled by ``lightness_scale``.
+
+    The implementation is a lightweight Python wrapper around the underlying
+    Cython/C routine ``make_palette_c()``, returning the result as a NumPy
+    array without copying the data.
+
+    Parameters
+    ----------
+    palette_size : int
+        Number of colors to generate.
+
+    hue_scale : float
+        Scaling factor applied to the hue component. Larger values produce
+        more hue cycles across the palette.
+
+    saturation : float
+        Saturation value in the range ``[0.0, 255.0]``. Values outside the
+        valid range are handled by the underlying implementation.
+
+    lightness_scale : float
+        Scaling factor applied to the lightness component.
+
+    Returns
+    -------
+    numpy.ndarray
+        A one-dimensional NumPy array containing packed RGB color values.
+
+    Examples
+    --------
+    Generate a standard 256-color palette::
+
+        palette = make_palette(256, 6.0, 255.0, 2.0)
+
+    Generate a palette with fewer hue repetitions::
+
+        palette = make_palette(256, 4.0, 255.0, 2.0)
+
+    Notes
+    -----
+    - This function does not copy the palette data; it returns a NumPy view
+      over the memory produced by ``make_palette_c()``.
+    - The palette is intended for fast lookup in rendering, visualization,
+      image processing, or procedural graphics applications.
+    """
+
+    # Generate the palette using the optimized C implementation and expose
+    # the result as a NumPy array without copying the underlying buffer.
+    return asarray(
+        make_palette_c(
+            palette_size,
+            hue_scale,
+            saturation,
+            lightness_scale
+        ),
+        copy=False
+    )
+
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+cdef inline unsigned int[::1] make_palette_c(
+    const int palette_size,
+    const float hue_scale,
+    const float saturation,
+    const float lightness_scale
+):
+    """
+    Generate a palette of packed RGB colors from evenly spaced HSL values.
+
+    The palette is constructed by increasing the hue and lightness
+    linearly while keeping the saturation constant. Each HSL color is
+    converted to RGB and packed into a 32-bit integer.
+
+    Parameters
+    ----------
+    palette_size : int
+        Number of colors to generate. Must be greater than zero.
+
+    hue_scale : float
+        Hue increment, in degrees, between successive palette entries.
+
+    saturation : float
+        Saturation applied to every palette color. Values greater than
+        255 are clamped.
+
+    lightness_scale : float
+        Lightness increment between successive palette entries. Values
+        greater than 255 are clamped.
+
+    Returns
+    -------
+    unsigned int[::1]
+        One-dimensional array containing packed 32-bit RGB colors.
+    """
+
+    # ------------------------------------------------------------------
+    # Validate the requested palette size.
+    # ------------------------------------------------------------------
+    if palette_size <= 0:
+        raise ValueError(
+            "Argument palette_size should be > 0, got %s" % palette_size
+        )
+
+    cdef:
+        # Output palette of packed RGB colors.
+        unsigned int[::1] palette = empty(palette_size, uint32)
+
+        # Palette index.
+        Py_ssize_t i
+
+        # Current HSL components.
         float h, s, l
+
+        # Temporary RGB color.
         rgb rgb_
 
-    # Perform the palette creation inside a 'with nogil' block to release the GIL
+    # ------------------------------------------------------------------
+    # Clamp the saturation once since it is constant for all palette
+    # entries.
+    # ------------------------------------------------------------------
     with nogil:
-        # Loop through the palette indices in parallel using prange
-        for x in prange(width, schedule=SCHEDULE, num_threads=THREADS):
-            # Calculate hue, saturation, and lightness for the current color index
-            h, s, l = <float>x * fh, min(fs, <float>255.0), min(<float>x * fl, <float>255.0)
 
-            # Convert the HSL values to RGB using the struct_hsl_to_rgb function
-            rgb_ = struct_hsl_to_rgb(h * <float>ONE_360, s * <float>ONE_255, l * <float>ONE_255)
+        s = min(saturation, <float>255.0)
 
-            # Store the RGB value as a 32-bit integer in the palette array
-            palette[x] = rgb_to_int_c(
-                <unsigned int>(rgb_.r * <float>255.0),
-                <unsigned int>(rgb_.g * <float>255.0),
-                <unsigned int>(rgb_.b * <float>255.0 * <float>0.5)
+        # --------------------------------------------------------------
+        # Generate one palette color per iteration.
+        # --------------------------------------------------------------
+        for i in range(palette_size):
+
+            # Compute the HSL components for the current palette entry.
+            h = <float>i * hue_scale
+            l = min(<float>i * lightness_scale, <float>255.0)
+
+            # Convert the HSL color to RGB.
+            rgb_ = struct_hsl_to_rgb(
+                h * <float>ONE_360,
+                s * <float>ONE_255,
+                l * <float>ONE_255
             )
 
-    # Return the palette of RGB values
+            # Pack the RGB components into a 32-bit integer.
+            palette[i] = rgb_to_int_c(
+                <unsigned int>(rgb_.r * <float>255.0),
+                <unsigned int>(rgb_.g * <float>255.0),
+                <unsigned int>(rgb_.b * <float>255.0)
+            )
+
     return palette
 
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1662,82 +2345,118 @@ cdef inline unsigned int [::1] make_palette_c(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef object create_surface_from_palette(unsigned int [::1] palette_c):
+@cython.optimize.use_switch(True)
+cpdef object create_surface_from_palette(
+    const unsigned int[::1] palette_c,
+    const Py_ssize_t width,
+    const Py_ssize_t height
+):
     """
-    Converts a 1D array of RGB palette colors into a Pygame Surface (line).
+    Create a Pygame surface from a packed RGB palette.
 
-    This function takes a 1D array of RGB colors, typically generated by the
-    `make_palette` function (where each color is stored as a 32-bit unsigned
-    integer), and converts it into a Pygame `Surface` object. The colors are
-    extracted and placed into a 2D array format suitable for Pygame's surface
-    creation.
+    Each element of ``palette_c`` is interpreted as a packed 32-bit RGB
+    color. The palette is first unpacked into a one-pixel-wide RGB image,
+    then scaled to the requested dimensions using Pygame's
+    ``smoothscale()``.
 
-    Example:
-    # Assuming 'palette' is a palette generated with make_palette:
-    surface = create_surface_from_palette(palette)
+    Parameters
+    ----------
+    palette_c : unsigned int[::1]
+        One-dimensional contiguous array of packed 32-bit RGB colors.
 
-    :param palette_c: 
-        numpy.ndarray, A 1D array containing the palette of colors.
-        The array should have `unsigned int` type, where each color is represented as a
-        32-bit unsigned integer (ARGB format).
+    width : Py_ssize_t
+        Width of the output surface in pixels.
 
-    :return: 
-        object, A Pygame Surface object created from the palette.
+        Must be greater than zero.
 
-    :raises TypeError: If `palette_c` is not a numpy ndarray or has an incorrect dtype.
-    :raises ValueError: If `palette_c` is empty, not contiguous, or has invalid size.
+    height : Py_ssize_t
+        Height of the output surface in pixels.
 
-    Notes:
-    - The function assumes that the input palette contains RGB values packed into a 32-bit integer.
-    - The function processes each color in the palette in parallel for performance optimization.
-    - The output is a Pygame Surface object, which can be used for rendering or visualization.
-    
+        Must be greater than zero.
+
+    Returns
+    -------
+    pygame.Surface
+        Surface containing the palette colors arranged as a vertical
+        gradient and scaled to ``(width, height)``.
+
+    Raises
+    ------
+    ValueError
+        If ``palette_c`` is empty or ``width`` or ``height`` is less
+        than or equal to zero.
+
+    RuntimeError
+        If the Pygame surface cannot be created.
+
+    Notes
+    -----
+    - Each packed RGB value is unpacked into separate 8-bit red,
+      green, and blue components.
+    - Color unpacking is performed without holding the Python Global
+      Interpreter Lock (GIL).
+    - The output surface is generated by scaling a one-pixel-wide RGB
+      image using ``pygame.transform.smoothscale``.
     """
 
-    # Validate input
-    if not (isinstance(palette_c, ndarray) or is_type_memoryview(palette_c)):
-        raise TypeError("Expected input type numpy.ndarray or memoryviewslice, "
-                        "but got %s" % type(palette_c).__name__)
+    # Validate the output dimensions.
+    if width <= 0:
+        raise ValueError(
+            f"width must be greater than zero (got {width})."
+        )
 
-    if not is_type_memoryview(palette_c):
-        if palette_c.dtype != uint32:
-            raise TypeError("Expected input array with dtype 'numpy.uint32', but got %s" % palette_c.dtype)
+    if height <= 0:
+        raise ValueError(
+            f"height must be greater than zero (got {height})."
+        )
 
-        if not palette_c.flags['C_CONTIGUOUS']:
-            raise ValueError("Input palette must be a contiguous array. The given array is not contiguous.")
-
-        if palette_c.size == 0:
-            raise ValueError("Input palette is empty. The palette should contain at least one color.")
-
-    else:
-        if len(palette_c) == 0:
-            raise ValueError("Input palette is empty. The palette should contain at least one color.")
-
-    # Initialize variables
     cdef:
-        int i = 0
-        int s = len(<object>palette_c)  # Get the length of the palette array
-        unsigned char r, g, b   # Variable to store the RGB color extracted from the palette
-        unsigned char [:, :, :] palette_array = empty((s, 1, 3), dtype=uint8)
-        # 2D array to store RGB values in uint8 format
+        # Palette index.
+        Py_ssize_t i
 
-    # Process the palette in parallel using 'with nogil' to release the Global Interpreter Lock (GIL)
+        # Number of colors in the palette.
+        Py_ssize_t pal_size = len(palette_c)
+
+        # Temporary RGB components.
+        unsigned char r, g, b
+
+        # Pointer to the current output pixel.
+        unsigned char *pix
+
+    # Validate the palette.
+    if pal_size <= 0:
+        raise ValueError(
+            f"Palette must contain at least one color (got {pal_size})."
+        )
+
+    # Allocate a one-pixel-wide RGB image.
+    #
+    # Layout:
+    #
+    #     palette_array[i, 0] = [R, G, B]
+    #
+    cdef unsigned char[:, :, ::1] palette_array = empty(
+        (pal_size, 1, 3),
+        dtype=uint8
+    )
+
+    # Unpack each packed RGB color into 8-bit RGB components.
     with nogil:
-        # Loop through the palette array in parallel
-        for i in prange(s, schedule=SCHEDULE, num_threads=THREADS):
-            # Convert each palette color (32-bit ARGB) into RGB components
 
-            r,g,b = int_to_rgb_c(palette_c[i])
+        for i in range(pal_size):
 
-            # Store the individual RGB components in the 2D array
-            palette_array[i, 0, 0] = <unsigned char>r  # Red channel
-            palette_array[i, 0, 1] = <unsigned char>g  # Green channel
-            palette_array[i, 0, 2] = <unsigned char>b  # Blue channel
+            # Pointer to the destination pixel.
+            pix = &palette_array[i, 0, 0]
 
-    # Convert the array to a numpy array and pass it to the make_surface function to create a Pygame surface
-    try:
-        surface = make_surface(asarray(palette_array))
-    except Exception as e:
-        raise RuntimeError(f"Error creating Pygame surface: {str(e)}")
+            # Extract the RGB components.
+            r, g, b = int_to_rgb_c(palette_c[i])
 
-    return surface
+            # Store the unpacked color.
+            pix[0] = r
+            pix[1] = g
+            pix[2] = b
+
+    # Create a Pygame surface and scale it to the requested size.
+    line = make_surface(asarray(palette_array, copy=False))
+    return smoothscale(line, (width, height))
+

@@ -14,66 +14,10 @@
 Copyright Yoann Berenguer
 """
 
-"""
-
-This library appears to be focused on **image blending operations**,
-particularly for **BGRA/BGR and alpha channel manipulations**.
-The functions suggest that it is optimized for **fast, parallelized image processing**
-using **Cython** and **OpenMP**.
-
-**Key Features & Purpose**
---------------------------
-
-1. **Image Blitting (``blit_s``)**
-
-   - Handles copying an image (``image``) onto a destination surface (``destination``)
-     at a specified position.
-   - Likely a wrapper for efficient low-level blitting.
-
-2. **Blending Operations**
-
-   - Functions with names like ``blend_add_*``, ``blend_sub_*``, ``blend_min_*``,
-     and ``blend_max_*`` indicate support for **various blending modes**:
-
-     - **Additive blending (``blend_add_*``)** → Increases pixel brightness.
-     - **Subtractive blending (``blend_sub_*``)** → Decreases pixel brightness.
-     - **Minimum blending (``blend_min_*``)** → Keeps the darkest pixels.
-     - **Maximum blending (``blend_max_*``)** → Keeps the brightest pixels.
-
-3. **Support for Different Data Representations**
-
-   - **Surface-based functions (``blend_*_surface``)**: Operate on whole images
-     (possibly a wrapper for SDL surfaces or similar structures).
-   - **Array-based functions (``blend_*_array``)**: Operate on NumPy-style 3D arrays
-     (``[height, width, channels]``).
-   - **In-place operations (``blend_*_bgra_inplace``)**: Modify a 1D BGRA/BGR array
-     directly, avoiding extra memory allocation.
-
-4. **Alpha Channel Operations**
-
-   - Functions like ``blend_add_alpha``, ``blend_max_alpha``, and ``blend_min_alpha``
-     specifically target **alpha blending**, which is crucial for transparency effects.
-
-5. **Parallelization & Optimization**
-
-   - Use of **Cython** (``cdef`` functions) and **parallelization** (``prange`` from OpenMP)
-     suggests that the library is designed for **high-performance image processing**,
-     likely intended for real-time applications.
-
-**Possible Use Cases**
-----------------------
-
-- **Game development & rendering** (e.g., blending sprites, effects)
-- **Image processing applications** (e.g., compositing, transparency adjustments)
-- **Graphics frameworks** needing fast pixel operations (e.g., custom shaders, filters)
-
-
-"""
-
-
 
 import warnings
 cimport numpy as np
+np.import_array()
 
 warnings.filterwarnings("ignore", category=FutureWarning)
 warnings.filterwarnings("ignore", category=RuntimeWarning)
@@ -87,11 +31,16 @@ cdef void blend_add_surface_c(image1, image2)
 
 
 cpdef void blend_add_array(
-    unsigned char [:, :, :] rgb_array1,
-    const unsigned char [:, :, :] rgb_array2)
+    unsigned char[:, :, :] dst_array,
+    const unsigned char[:, :, :] src_array
+)
 cdef void blend_add_array_c(
-    unsigned char [:, :, :] rgb_array1,
-    const unsigned char [:, :, :] rgb_array2)
+    unsigned char [:, :, :] dst_array,
+    const unsigned char [:, :, :] src_array,
+    const Py_ssize_t w,
+    const Py_ssize_t h
+)nogil
+
 
 cpdef void blend_add_bgra_inplace(
     unsigned char [::1] bgra_array1,

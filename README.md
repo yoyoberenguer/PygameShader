@@ -1,28 +1,37 @@
 # Pygame Shaders Library 
 
+<p align="left">
+    <img src="https://github.com/yoyoberenguer/PygameShader/blob/main/PygameShaderLogo512x341.png?raw=true">
+</p>
 
-*New Version 1.0.11
-This version introduces several renamed functions to enhance code clarity, readability, and long-term maintainability.
-Alongside these structural improvements, all function docstrings have been updated with detailed explanations, providing clearer guidance on usage, parameters, and expected outputs.
+Summary – PygameShader 1.0.12
 
-While these changes improve the developer experience and codebase consistency, they also introduce breaking changes that users need to be aware of.
+Version 1.0.12 introduces significant improvements across image processing, GPU acceleration, and memory management.
+- Expanded visual effects: New fisheye, median filtering, posterization, CRT, radial lighting, tunnel, sepia, wavelength-based colour processing, and water ripple effects.
+- Enhanced GPU processing: Additional CUDA and CuPy functionality, including BT.601/BT.709 grayscale conversion, blue-noise and Bayer dithering, emboss filtering, and GPU colourisation.
+- Improved image and buffer management: Better RGBA composition, alpha handling, buffer transposition, pixel-format conversion, memory allocation, image resizing, and contiguity checking.
+- Performance and code optimisation: Greater use of low-level memory operations, optimised Cython implementations, improved validation, and reorganised APIs.
+Important compatibility note: Version 1.0.12 introduces API changes, including renamed, replaced, and removed functions. Existing applications may require modifications to remain compatible.
 
-⚠️ Consequences of Function Renaming:
-1. Breaking Backward Compatibility
+Overall, this release expands PygameShader's capabilities while improving performance, GPU processing, and control over image data.
 
-    Code that references the previous function names will no longer work, typically resulting in runtime errors (e.g., AttributeError in Python).
+## Installation
 
-    Applications or tools relying on the library may crash or behave unexpectedly unless updated to use the new function names.
+### CPU-accelerated shaders (default installation)
 
-2. Required Code Refactoring
+Install PygameShader with CPU acceleration:
 
-    Developers must update their code to match the new naming conventions.
-
-    This refactoring can be time-consuming, particularly in larger projects or those where the library is deeply integrated.
-
+```bash
+pip install PygameShader==1.0.12
 ```
-pip install PygameShader==1.0.11
+
+### CPU- and GPU-accelerated shaders (CUDA support)
+To enable GPU acceleration, install PygameShader with its optional GPU dependencies:
+```markdown
+pip install PygameShader==1.0.12[gpu]
 ```
+
+---
 
 <p align="left">
     <img src="https://github.com/yoyoberenguer/PygameShader/blob/main/zoom1.gif?raw=true">
@@ -64,51 +73,11 @@ The HTML versions of the documentation are located in the following folders:
 - Spanish: `Sphinx/_build/html/es`
 - English (default): `Sphinx/_build/html`
 
-
-Supported Image Formats
------------------------
-
-PygameShader supports multiple image formats, including **BMP, GIF (non-animated), JPEG, and PNG**. 
-However, Pygame may not always be built with support for all formats. At a minimum, **BMP** is always available.  
-
-To check if additional image formats are supported, run:
-
-```python
-import pygame
-print(pygame.image.get_extended())  
-```
-If it returns ``True``, then **PNG, JPG, and GIF** formats are also supported.  
-
-## Performance & Optimization
-
-Pygame Shader is optimized for real-time rendering at **60 FPS**, 
-particularly for games running at **medium resolutions (1024x768)**.
-However, performance may vary depending on the complexity of the shader.
-Certain effects, like **median filtering and predator vision**, require
-multiple shaders to create composite effects, making them more 
-computationally demanding. While most shaders will maintain smooth 
-performance at medium resolutions, higher resolutions may impact frame
-rates—experimenting with different settings is recommended.
-
-If you are using shaders primarily for sprite texturing and special effects,
-performance should remain **extremely fast** due to **Cython-based 
-optimizations**. To maintain a high frame rate, it is advisable to keep
-sprite texture sizes within reasonable limits, such as **200x200 pixels**,
-to avoid unnecessary processing overhead.
-
-## Features
-
-- **Shader Effects**: Enhance your game's visual appeal with advanced shading techniques.
-- **Real-time Rendering**: Apply effects to the entire game display at high frame rates.
-- **Optimized for Speed**: Efficient Cython implementation ensures smooth performance.
-- **Sprite & Surface Customization**: Modify textures and surfaces dynamically.
-
-Pygame Shader provides powerful tools to improve the overall look and feel 
-of your game, whether by enhancing sprite textures or applying full-screen visual effects.
-
 ## License
 
-The project is released under the **GNU General Public License Version 3 (GPLv3)**.
+GNU GENERAL PUBLIC LICENSE Version 3
+
+Copyright (c) 2019 Yoann Berenguer
 
 ---
 
@@ -120,7 +89,7 @@ Some scripts have been ported to the GPU using **CUPY** and CUDA raw kernels, al
 
 To use the GPU shaders, you must have:
 - The `CUPY` library installed on your system.
-- The CUDA Toolkit installed. Supported versions include: `v10.2`, `v11.0`, `v11.1`, `v11.2`, `v11.3`, `v11.4`, `v11.5`, and `v11.6`.
+- The CUDA Toolkit installed. 
 
 For full installation instructions, please refer to the [CUPY installation guide](https://docs.cupy.dev/en/stable/install.html).
 
@@ -173,8 +142,13 @@ C:\>python gpu_wave.py
 ## Installation from pip
 Check the link for newest version https://pypi.org/project/PygameShader/
 
-* Available python build 3.6, 3.7, 3.8, 3.9, 3.10, 3.11 and source build
-* Compatible WINDOWS and LINUX for platform x86, x86_64
+**Supported Python Versions:** `3.6 - 3.15`
+
+| Platform | Supported architectures |
+|:---|:---|
+| Windows | `x86`, `x86_64` |
+| Linux | `x86`, `x86_64` |
+| macOS | `x86`, `x86_64` |
 ```
 pip install PygameShader 
 ```
@@ -191,8 +165,8 @@ pip install PygameShader
 *Download the source code and decompress the Tar or zip file*
 * Linux
 ```bash
-tar -xvf source-1.0.8.tar.gz
-cd PygameShader-1.0.8
+tar -xvf source-1.0.x.tar.gz
+cd PygameShader-1.0.x
 python3 setup.py bdist_wheel
 cd dist 
 pip3 install PygameShader-xxxxxx 
@@ -255,12 +229,12 @@ Finished generating code
 If you have any compilation error(s) refer to the section ```Building cython code```, make sure 
 your system has the following program & libraries installed. Check also that the code is not 
 running in a different thread. 
-- Python > 3.6
-- numpy >= 1.18
-- pygame >=2.4.0
-- cython >=3.0.2
-- setuptools~=54.1.1
-- cupy >=9.6.0
+- Python 
+- numpy 
+- pygame/pygame-ce
+- cython
+- setuptools
+- cupy
 - A C compiler for windows (Visual Studio, MinGW etc)
 ---
 ## OPENMP for Linux and Windows
@@ -296,30 +270,12 @@ Yoann Berenguer
 
 ## Dependencies :
 ```
-Python > 3.6
-numpy >= 1.18
-pygame >=2.4.0
-cython >=3.0.2
-setuptools~=54.1.1
-*cupy >=9.6.0  
+Python 
+numpy 
+pygame / pygame-ce
+cython 
+setuptools
+*cupy  
 ```
 (*) Used for GPU shader (not compulsory during installation). In order to use the GPU shaders 
 you would need to have a NVIDIA graphic card, CUDA and CUPY install sucessfully on your platform. 
-
-## License :
-
-GNU GENERAL PUBLIC LICENSE Version 3
-
-Copyright (c) 2019 Yoann Berenguer
-
-Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>
-Everyone is permitted to copy and distribute verbatim copies
-of this license document, but changing it is not allowed.
-
-
-## Testing: 
-```python
->>> import PygameShader
->>> from PygameShader.tests.test_shader import run_testsuite
->>> run_testsuite()
-```

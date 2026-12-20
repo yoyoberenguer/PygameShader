@@ -9,177 +9,6 @@
 # cython: write_stub_file = True
 # encoding: utf-8
 
-"""
-=============================
-Sprite and Group Management
-=============================
-
-This library provides an efficient Cython implementation of **sprite management, collision detection, and rendering**
-similar to `pygame.sprite`, but optimized for performance. This functionality already exists in the **Pygame project**,
-but has been **Cythonized** to significantly improve performance by using C-level optimizations for common operations.
-It includes:
-
-- **Sprite Objects** (`Sprite` class)
-- **Group Handling** (`AbstractGroup`, `GroupSingle`, `LayeredUpdates`)
-- **Collision Detection** (`collide_rect`, `collide_circle`, `collide_mask`)
-- **Layered Sprite Management** (`LayeredUpdates`, `LayeredUpdatesModified`)
-
-**Purpose**
------------
-This module enhances **Pygame's sprite system** by providing:
-- Faster **group operations** with optimized internal structures.
-- Efficient **collision detection** using various methods (rectangles, circles, masks).
-- Advanced **layer-based rendering** for handling depth ordering.
-- Support for **single-object sprite groups** (e.g., `GroupSingle`).
-- **In-place updates** to minimize memory allocations.
-
-The core functionality is inspired by the **Pygame sprite module** but is **Cythonized** for better performance. It takes advantage of
-Cython's ability to compile code into C to achieve faster execution and reduced memory usage, making it suitable for performance-critical games.
-
----
-
-Sprite Class
-------------
-**`Sprite`** represents an individual game object that can belong to multiple groups.
-
-.. code-block:: python
-
-    sprite = Sprite()
-    group = AbstractGroup()
-    sprite.add_internal(group)
-
-**Methods**
-- `add_internal(group)`: Adds the sprite to a group.
-- `remove_internal(group)`: Removes the sprite from a group.
-- `update(args=*)`: Updates the sprite state.
-- `kill()`: Removes the sprite from all groups.
-- `groups() -> list`: Returns all groups containing this sprite.
-- `alive() -> bool`: Checks if the sprite is still in any group.
-
----
-
-AbstractGroup
--------------
-**`AbstractGroup`** is the base class for managing sprite groups.
-
-**Attributes**
-- `_spritegroup (bool)`: Indicates whether this is a sprite group.
-- `spritedict (dict)`: Stores sprites and their data.
-- `lostsprites (list)`: Tracks removed sprites.
-
-**Methods**
-- `sprites() -> list`: Returns a list of all sprites in the group.
-- `add_internal(sprite)`: Adds a sprite to the group.
-- `remove_internal(sprite)`: Removes a sprite from the group.
-- `has_internal(sprite) -> bool`: Checks if a sprite is in the group.
-- `copy()`: Creates a copy of the group.
-- `update(args=*)`: Calls the `update()` method on all sprites.
-- `draw(surface)`: Draws all sprites onto the given surface.
-- `clear(surface, bgd)`: Clears the group from the screen.
-- `empty()`: Removes all sprites from the group.
-
----
-
-GroupSingle
------------
-**`GroupSingle`** is a specialized group that holds only a **single sprite**.
-
-**Methods**
-- `sprites() -> list`: Returns a list containing the single sprite.
-- `add_internal(sprite)`: Sets the sprite for this group.
-- `remove_internal(sprite)`: Removes the sprite.
-- `has_internal(sprite) -> bool`: Checks if a sprite exists in the group.
-
----
-
-Collision Detection
--------------------
-**Collision functions** allow efficient detection between sprites and groups.
-
-- `collide_rect(left, right)`: Rectangular collision detection.
-- `collide_circle(left, right)`: Circular collision detection.
-- `collide_mask(left, right)`: Pixel-perfect collision detection.
-- `groupcollide(groupa, groupb, dokilla, dokillb, collided=*) -> dict`:
-  - Checks collisions between two groups, optionally removing colliding sprites.
-- `spritecollideany(sprite, group, collided=*)`:
-  - Checks if a sprite collides with any sprite in a group.
-- `spritecollide(sprite, group, dokill, collided=*) -> list`:
-  - Returns a list of sprites that collide with `sprite`.
-
----
-
-Layered Sprite Management
--------------------------
-**`LayeredUpdates`** extends `AbstractGroup` to support **layer-based rendering**.
-
-**Attributes**
-- `_spritelayers (dict)`: Stores sprite-layer mappings.
-- `_spritelist (list)`: Ordered list of sprites.
-- `_default_layer (int)`: Default layer for new sprites.
-
-**Methods**
-- `add_internal(sprite, layer=*)`: Adds a sprite to a specified layer.
-- `remove_internal(sprite)`: Removes a sprite.
-- `sprites() -> list`: Returns all sprites.
-- `get_sprites_at(pos)`: Retrieves sprites at a given position.
-- `get_sprite(idx)`: Returns a sprite by index.
-- `remove_sprites_of_layer(layer)`: Removes all sprites from a specific layer.
-- `layers()`: Returns a list of all layers.
-- `change_layer(sprite, new_layer)`: Moves a sprite to a new layer.
-- `get_layer_of_sprite(sprite)`: Returns the layer of a given sprite.
-- `get_top_layer() / get_bottom_layer()`: Returns the highest or lowest layer.
-- `move_to_front(sprite) / move_to_back(sprite)`: Changes sprite depth ordering.
-- `get_top_sprite()`: Retrieves the topmost sprite.
-- `get_sprites_from_layer(layer)`: Returns all sprites in a given layer.
-- `switch_layer(layer1, layer2)`: Swaps two layers.
-
----
-
-LayeredUpdatesModified
-----------------------
-Extends `LayeredUpdates` with additional drawing and update functionality.
-
-- `update(args=*)`: Updates all sprites.
-- `draw(surface)`: Draws sprites onto a surface.
-
----
-
-Helper Functions
-----------------
-- `int_min(a, b) -> int`: Returns the smaller of two integers.
-- `truth(a) -> bool`: Converts a value to boolean.
-
----
-
-**Summary**
------------
-This library optimizes **sprite handling** in Pygame by:
-- **Enhancing performance** with Cython memoryviews.
-- **Supporting efficient collision detection** (rect, circle, mask).
-- **Managing layered rendering** with advanced depth ordering.
-- **Providing various group structures** (standard, single, layered).
-
-Although this functionality is available in the **Pygame project**, this library has been **Cythonized** to provide **significant performance improvements**, making it ideal for **performance-critical games**.
-
-**Ideal for Pygame developers needing fast and efficient sprite management.** 🚀
-
-
-
-"""
-
-
-"""
-def draw(self, surface):
-
-    cdef:
-        dict spritedict = self.spritedict
-        dict dirty = self.lostsprites --> CHANGED for list dirty = ...
-"""
-
-
-
-
-# TODO CHECK NEW SPRITE MODULE FROM PYGAME FOR CYNTHONIZING NEW VERSION
 
 from pygame.time import get_ticks
 
@@ -216,6 +45,7 @@ if 'callable' not in dir(__builtins__):
     callable = lambda obj: PyObject_HasAttr(obj, '__call__')
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -224,9 +54,12 @@ if 'callable' not in dir(__builtins__):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
 cdef inline int int_min(int a, int b):
     return b if b < a else a
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -234,10 +67,12 @@ cdef inline int int_min(int a, int b):
 @cython.cdivision(True)
 @cython.profile(False)
 @cython.initializedcheck(False)
-
+@cython.optimize.use_switch(True)
+@cython.cfunc
 cdef inline truth(bint a):
     return True if a else False
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -245,9 +80,9 @@ cdef inline truth(bint a):
 @cython.cdivision(True)
 @cython.profile(False)
 @cython.initializedcheck(False)
+@cython.optimize.use_switch(True)
 cdef class Sprite(object):
     # The groups the sprite is in
-
     def __init__(self, *groups):
         """
         :param groups: python list containing pygame groups
@@ -256,6 +91,7 @@ cdef class Sprite(object):
         """
         self.__dict__ = {}
         self.__g = {}
+
         if groups is not None:
             self.add(*groups)
 
@@ -345,6 +181,7 @@ cdef class Sprite(object):
         return "<%s sprite(in %d groups)>" \
                % (self.__class__.__name__, len(self.__g))
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -352,6 +189,7 @@ cdef class Sprite(object):
 @cython.cdivision(True)
 @cython.profile(False)
 @cython.initializedcheck(False)
+@cython.optimize.use_switch(True)
 cdef class DirtySprite(Sprite):
     """a more featureful subclass of Sprite with more attributes
     pygame.sprite.DirtySprite(*groups): return DirtySprite
@@ -408,6 +246,7 @@ cdef class DirtySprite(Sprite):
         return "<%s DirtySprite(in %d groups)>" % \
                (self.__class__.__name__, len(self.groups()))
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -415,6 +254,7 @@ cdef class DirtySprite(Sprite):
 @cython.cdivision(True)
 @cython.profile(False)
 @cython.initializedcheck(False)
+@cython.optimize.use_switch(True)
 cdef class AbstractGroup(object):
 
     # cdef public bint _spritegroup
@@ -483,7 +323,7 @@ cdef class AbstractGroup(object):
             # It's possible that some sprite is also an iterator.
             # If this is the case, we should add the sprite itself,
             # and not the iterator obj.
-            if PyObject_IsInstance(sprite, Sprite):
+            if isinstance(sprite, Sprite):
                 if not self.has_internal(sprite):
                     self.add_internal(sprite)
                     sprite.add_internal(self)
@@ -520,7 +360,7 @@ cdef class AbstractGroup(object):
         # old-style sprite group. Lastly, if that fails, it assumes that the
         # normal Sprite methods should be used.
         for sprite in sprites:
-            if PyObject_IsInstance(sprite, Sprite):
+            if isinstance(sprite, Sprite):
                 if self.has_internal(sprite):
                     self.remove_internal(sprite)
                     sprite.remove_internal(self)
@@ -547,7 +387,7 @@ cdef class AbstractGroup(object):
         cdef bint return_value = False
 
         for sprite in sprites:
-            if PyObject_IsInstance(sprite, Sprite):
+            if isinstance(sprite, Sprite):
                 # Check for Sprite instance's membership in this group
                 if self.has_internal(sprite):
                     return_value = True
@@ -690,6 +530,7 @@ cdef class AbstractGroup(object):
         return "<%s(%d sprites)>" % (self.__class__.__name__, len(self))
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -697,6 +538,7 @@ cdef class AbstractGroup(object):
 @cython.cdivision(True)
 @cython.profile(False)
 @cython.initializedcheck(False)
+@cython.optimize.use_switch(True)
 cdef class Group(AbstractGroup):
     """container class for many Sprites
     pygame.sprite.Group(*sprites): return Group
@@ -720,6 +562,7 @@ cdef class Group(AbstractGroup):
 RenderPlain = Group
 RenderClear = Group
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -727,6 +570,7 @@ RenderClear = Group
 @cython.cdivision(True)
 @cython.profile(False)
 @cython.initializedcheck(False)
+@cython.optimize.use_switch(True)
 cdef class RenderUpdates(Group):
     """Group class that tracks dirty updates
     pygame.sprite.RenderUpdates(*sprites): return RenderUpdates
@@ -755,6 +599,7 @@ cdef class RenderUpdates(Group):
             spritedict[s] = newrect
         return dirty
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -762,6 +607,7 @@ cdef class RenderUpdates(Group):
 @cython.cdivision(True)
 @cython.profile(False)
 @cython.initializedcheck(False)
+@cython.optimize.use_switch(True)
 cdef class OrderedUpdates(RenderUpdates):
     """RenderUpdates class that draws Sprites in order of addition
     pygame.sprite.OrderedUpdates(*spites): return OrderedUpdates
@@ -791,6 +637,7 @@ cdef class OrderedUpdates(RenderUpdates):
         RenderUpdates.remove_internal(self, sprite)
         self._spritelist.remove(sprite)
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -798,6 +645,7 @@ cdef class OrderedUpdates(RenderUpdates):
 @cython.cdivision(True)
 @cython.profile(False)
 @cython.initializedcheck(False)
+@cython.optimize.use_switch(True)
 cdef class LayeredUpdates(AbstractGroup):
     """RenderUpdates class that draws Sprites in order of addition
     pygame.sprite.OrderedUpdates(*spites): return OrderedUpdates
@@ -895,7 +743,7 @@ cdef class LayeredUpdates(AbstractGroup):
             # It's possible that some sprite is also an iterator.
             # If this is the case, we should add the sprite itself,
             # and not the iterator obj.
-            if PyObject_IsInstance(sprite, Sprite):
+            if isinstance(sprite, Sprite):
                 if not self.has_internal(sprite):
                     self.add_internal(sprite, layer)
                     sprite.add_internal(self)
@@ -1107,6 +955,7 @@ cdef class LayeredUpdates(AbstractGroup):
             self.change_layer(spr, layer1_nr)
         self.add(sprites1, *sprites1)
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1114,6 +963,7 @@ cdef class LayeredUpdates(AbstractGroup):
 @cython.cdivision(True)
 @cython.profile(False)
 @cython.initializedcheck(False)
+@cython.optimize.use_switch(True)
 cdef class LayeredDirty(LayeredUpdates):
     """LayeredDirty Group is for DirtySprites; subclasses LayeredUpdates
     pygame.sprite.LayeredDirty(*spites, **kwargs): return LayeredDirty
@@ -1173,7 +1023,7 @@ cdef class LayeredDirty(LayeredUpdates):
         if not PyObject_HasAttr(sprite, 'blendmode'):
             raise AttributeError()
 
-        if not PyObject_IsInstance(sprite, DirtySprite):
+        if not isinstance(sprite, DirtySprite):
             raise TypeError()
 
         if sprite.dirty == 0:  # set it dirty if it is not
@@ -1371,6 +1221,7 @@ cdef class LayeredDirty(LayeredUpdates):
         self._time_threshold = time_ms
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1378,6 +1229,7 @@ cdef class LayeredDirty(LayeredUpdates):
 @cython.cdivision(True)
 @cython.profile(False)
 @cython.initializedcheck(False)
+@cython.optimize.use_switch(True)
 cdef class GroupSingle(AbstractGroup):
     """A group container that holds a single most recent item.
     This class works just like a regular group, but it only keeps a single
@@ -1457,6 +1309,7 @@ cdef class GroupSingle(AbstractGroup):
 
 
 # Some different collision detection functions that could be used.
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1465,6 +1318,8 @@ cdef class GroupSingle(AbstractGroup):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
 cdef collide_rect(left, right):
     """collision detection between two sprites, using rects.
     pygame.sprite.collide_rect(left, right): return bool
@@ -1481,6 +1336,7 @@ cdef collide_rect(left, right):
     """
     return left.rect.colliderect(right.rect)
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1488,6 +1344,7 @@ cdef collide_rect(left, right):
 @cython.cdivision(True)
 @cython.profile(False)
 @cython.initializedcheck(False)
+@cython.optimize.use_switch(True)
 cdef class collide_rect_ratio(object):
     """A callable class that checks for collisions using scaled rects
     The class checks for collisions between two sprites using a scaled version
@@ -1534,6 +1391,7 @@ cdef class collide_rect_ratio(object):
 
         return leftrect.colliderect(rightrect)
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1542,6 +1400,8 @@ cdef class collide_rect_ratio(object):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
 cdef collide_circle(left, right):
     """detect collision between two sprites using circles
     pygame.sprite.collide_circle(left, right): return bool
@@ -1588,6 +1448,7 @@ cdef collide_circle(left, right):
     sum = leftradius + rightradius
     return distancesquared <= (sum * sum)
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1595,6 +1456,7 @@ cdef collide_circle(left, right):
 @cython.cdivision(True)
 @cython.profile(False)
 @cython.initializedcheck(False)
+@cython.optimize.use_switch(True)
 cdef class collide_circle_ratio(object):
     """detect collision between two sprites using scaled circles
     This callable class checks for collisions between two sprites using a
@@ -1659,6 +1521,7 @@ cdef class collide_circle_ratio(object):
         sum = leftradius + rightradius
         return distancesquared <= (sum * sum)
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1667,6 +1530,8 @@ cdef class collide_circle_ratio(object):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
 cdef bint collide_mask(left, right):
     """collision detection between two sprites, using masks.
     pygame.sprite.collide_mask(SpriteLeft, SpriteRight): bool
@@ -1695,6 +1560,7 @@ cdef bint collide_mask(left, right):
         rightmask = from_surface(right.image)
     return leftmask.overlap(rightmask, (xoffset, yoffset))
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1703,6 +1569,8 @@ cdef bint collide_mask(left, right):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
 cdef list spritecollide(sprite, group, bint dokill, collided=None):
     """find Sprites in a Group that intersect another Sprite
     pygame.sprite.spritecollide(sprite, group, dokill, collided=None):
@@ -1742,6 +1610,7 @@ cdef list spritecollide(sprite, group, bint dokill, collided=None):
         spritecollide = sprite.rect.colliderect
         return [s for s in group if spritecollide(s.rect)]
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1750,6 +1619,8 @@ cdef list spritecollide(sprite, group, bint dokill, collided=None):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
 cdef dict groupcollide(groupa, groupb, bint dokilla, bint dokillb, collided=None):
     """detect collision between a group and another group
     pygame.sprite.groupcollide(groupa, groupb, dokilla, dokillb):
@@ -1780,6 +1651,7 @@ cdef dict groupcollide(groupa, groupb, bint dokilla, bint dokillb, collided=None
                 PyDict_SetItem(crashed, s, c)
     return crashed
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1788,6 +1660,8 @@ cdef dict groupcollide(groupa, groupb, bint dokilla, bint dokillb, collided=None
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
 cdef spritecollideany(sprite, group, collided=None):
     """finds any sprites in a group that collide with the given sprite
     spritecollideany(sprite, group): return sprite
@@ -1814,6 +1688,7 @@ cdef spritecollideany(sprite, group, collided=None):
                 return s
     return None
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1821,6 +1696,7 @@ cdef spritecollideany(sprite, group, collided=None):
 @cython.cdivision(True)
 @cython.profile(False)
 @cython.initializedcheck(False)
+@cython.optimize.use_switch(True)
 cdef class LayeredUpdatesModified(LayeredUpdates):
     """
     Pygame Class LayerUpdates modified

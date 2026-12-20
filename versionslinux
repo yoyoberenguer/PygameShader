@@ -11,7 +11,7 @@ if [ -f "$auditwheel" ];
 fi
 
 # Version to use for building the project
-versions=("3.6" "3.7" "3.8" "3.9" "3.10" "3.11" "3.12" "3.13")
+versions=("3.6" "3.7" "3.8" "3.9" "3.10" "3.11" "3.12" "3.13", "3.14", "3.15")
 
 echo
 echo "*********************************************"
@@ -160,5 +160,25 @@ done
 #rm *.cpp
 #rm *.so
 #cd ..
-
-
+#
+#python3.13 setup.py build_ext --inplace && python3.13 setup.py sdist bdist_wheel
+#
+#cd PygameShader
+#rm *.cpp
+#rm *.so
+#cd ..
+#
+#python3.14 setup.py build_ext --inplace && python3.14 setup.py sdist bdist_wheel
+#
+#cd PygameShader
+#rm *.cpp
+#rm *.so
+#cd ..
+#
+#python3.15 setup.py build_ext --inplace && python3.15 setup.py sdist bdist_wheel
+#
+#cd PygameShader
+#rm *.cpp
+#rm *.so
+#cd ..
+#

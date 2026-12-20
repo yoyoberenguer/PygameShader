@@ -2,55 +2,121 @@
 
 from multiprocessing import cpu_count
 
-# TEST_VERSION (True | False) [default=True]
-# Determines whether the package being uploaded to PyPI is a test or production version.
-# When TEST_VERSION is set to True, the package will be uploaded to https://test.pypi.org/,
-# which is the testing environment for PyPI.
-# When TEST_VERSION is False, the package will be uploaded to the production environment at https://upload.pypi.org/legacy/.
-# To upload the wheel package, use TWINE (install via 'pip install twine').
-# Example: twine upload --verbose --repository testpypi dist/*.whl
-TEST_VERSION: bool = True
+# -----------------------------------------------------------------------------
+# PyPI upload target
+# -----------------------------------------------------------------------------
+# Select the package repository used by the upload script.
+#
+# True  : upload to TestPyPI (https://test.pypi.org/).
+# False : upload to the Python Package Index (https://pypi.org/).
+#
+# Type    : bool
+# Default : True
+# -----------------------------------------------------------------------------
+TEST_VERSION: bool = False
 
-# THREAD_NUMBER (1 - n) [default=1]
-# Defines the maximum number of concurrent threads to be used by the CPU shaders library.
-# The final value will be automatically adjusted based on the CPU core count.
-# If THREAD_NUMBER is set to 1, the shader will run on a single thread by default.
-THREAD_NUMBER: int = 1
+# -----------------------------------------------------------------------------
+# Thread configuration
+# -----------------------------------------------------------------------------
+# MIN number of worker threads available to CPU shader functions.
+#
+# Type    : int
+# Default : 1
+# Valid   : 1 or greater
+# -----------------------------------------------------------------------------
+MIN_THREAD_NUMBER: int = 1
 
-# OPENMP (True | False)
-# Enables or disables multi-threading for the CPU shaders library.
-# When set to False, the shaders will run on a single thread.
-# When set to True, the library will utilize all available threads according to the cpu_count.
+# -----------------------------------------------------------------------------
+# OpenMP configuration
+# -----------------------------------------------------------------------------
+# Enable or disable OpenMP parallel execution for CPU shader functions.
+#
+# When enabled (default), shader functions that support OpenMP execute across
+# multiple CPU threads. When disabled, all shader functions run on a single
+# thread.
+#
+# Type    : bool
+# Default : True
+# -----------------------------------------------------------------------------
 OPENMP: bool = True
 
-# OPENMP_PROC
-# Specifies the OpenMP option to enable parallel processing in the shaders.
-# This is meant for advanced users who prefer to use OpenMP with LLVM community implementations.
-# For most users, the '-fopenmp-simd' option should suffice, but advanced users can opt for '-fopenmp'.
-# Note that '-fopenmp' is deprecated and will be removed in future releases.
-OPENMP_PROC: str = "-fopenmp"  # "-lgomp"
+# -----------------------------------------------------------------------------
+# OpenMP compiler option
+# -----------------------------------------------------------------------------
+# Compiler flag used to enable OpenMP support when building C/Cython extensions.
+#
+# Common values:
+#     "-fopenmp"       : Full OpenMP support.
+#     "-fopenmp-simd"  : Enable SIMD directives only.
+#
+# This setting is intended for advanced users who need to customize compiler
+# options for specific toolchains or OpenMP implementations.
+#
+# Type    : str
+# Default : "-fopenmp"
+# -----------------------------------------------------------------------------
+OPENMP_PROC: str = "-fopenmp"
 
-# __TVERSION__: str [Latest test version for PyPI]
-# The latest version of the package to upload to the test PyPI environment.
-# This value should be updated manually before testing, and the upload will fail if the version is incorrect.
-__TVERSION__: str = "1.0.33"
+# -----------------------------------------------------------------------------
+# Test package version
+# -----------------------------------------------------------------------------
+# Version identifier used when building and uploading releases to TestPyPI.
+#
+# The version must conform to PEP 440 and should be incremented before each
+# upload, as TestPyPI does not allow an existing version to be overwritten.
+#
+# Type    : str
+# Default : "1.0.34"
+# -----------------------------------------------------------------------------
+__TVERSION__: str = "1.0.37"
 
-# __VERSION__: str [Latest production version for PyPI]
-# The current version of the package to upload to the production PyPI environment.
-__VERSION__: str = "1.0.11"
+# -----------------------------------------------------------------------------
+# Production package version
+# -----------------------------------------------------------------------------
+# Version identifier used when building and uploading releases to PyPI.
+#
+# The version must conform to PEP 440 and should be incremented for each
+# production release.
+#
+# Type    : str
+# Default : "1.0.12"
+# -----------------------------------------------------------------------------
+__VERSION__: str = "1.0.12"
 
-# LANGUAGE (c | c++) [default="c++"]
-# Defines the programming language used for runtime compilation of the CYTHON modules.
-# By default, the code will be compiled using C++.
+# -----------------------------------------------------------------------------
+# Cython compilation language
+# -----------------------------------------------------------------------------
+# Programming language used to compile generated Cython extension modules.
+#
+# Supported values:
+#     "c"   : compile using C.
+#     "c++" : compile using C++ (default).
+#
+# Type    : str
+# Default : "c++"
+# -----------------------------------------------------------------------------
 LANGUAGE: str = "c++"
 
-# Adjust version based on the TEST_VERSION flag
+# -----------------------------------------------------------------------------
+# Package version selection
+# -----------------------------------------------------------------------------
+# Use the TestPyPI version when building a test release.
+# Otherwise, keep the production version defined in __VERSION__.
+# -----------------------------------------------------------------------------
 if TEST_VERSION:
     __VERSION__: str = __TVERSION__
 
-# Automatically set THREAD_NUMBER based on the number of available CPU cores
+
+# -----------------------------------------------------------------------------
+# Thread count configuration
+# -----------------------------------------------------------------------------
+# Set the default thread count to the number of available CPU cores.
+#
+# If the CPU core count cannot be determined, keep the previously configured
+# THREAD_NUMBER value.
+# -----------------------------------------------------------------------------
 try:
     THREAD_NUMBER: int = cpu_count()
-except:
-    # If there's an issue fetching the CPU core count, THREAD_NUMBER is kept as set.
+
+except Exception:
     pass
