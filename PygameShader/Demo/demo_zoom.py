@@ -24,7 +24,7 @@ except ImportError:
 
 try:
     import PygameShader
-    from PygameShader.shader import zoom, bilinear
+    from PygameShader.shader import zoom
 except ImportError:
     raise ImportError("\n<PygameShader> library is missing on your system."
                       "\nTry: \n   C:\\pip install PygameShader on a window command prompt.")
@@ -61,14 +61,14 @@ SCREEN.set_alpha(None)
 pygame.init()
 
 try:
-    background = pygame.image.load('..//Assets//space5.jpg')
+    background = pygame.image.load('..//Assets//space5.jpg').convert(24)
 except FileNotFoundError:
     raise FileNotFoundError(
         '\nImage file space5.jpg is missing from the Assets directory.')
 
 background = pygame.transform.smoothscale(background, (width, height))
-background.convert(32, RLEACCEL)
-background.set_alpha(None)
+
+
 
 FRAME = 0
 clock = pygame.time.Clock()
@@ -86,8 +86,8 @@ flip = pygame.display.flip
 STOP_GAME = True
 
 MOUSE_POS = Vector2()
-MOUSE_POS.x = 0
-MOUSE_POS.y = 0
+MOUSE_POS.x = 400
+MOUSE_POS.y = 300
 
 prev_surface = background
 while STOP_GAME:
@@ -108,8 +108,11 @@ while STOP_GAME:
             if MOUSE_POS.y < 0:MOUSE_POS.y = 0
             if MOUSE_POS.y > height:MOUSE_POS.y = height
 
-    z = 0.9999 - ((FRAME % 255) / 255.0)
+    if background.get_flags() & pygame.SRCALPHA:
+        SCREEN.fill((10, 10, 50))
 
+    # SCREEN.fill((0, 0, 0))
+    z = 0.9999 - ((FRAME % 255) / 255.0)
     surf = zoom(background, MOUSE_POS.x, MOUSE_POS.y, z)
 
     SCREEN.blit(surf, (0, 0))

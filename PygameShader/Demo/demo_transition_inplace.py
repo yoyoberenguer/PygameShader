@@ -2,7 +2,7 @@
 PygameShader TRANSITION DEMO
 """
 
-import sys
+
 
 try:
     from PygameShader.shader import blend, blend_inplace
@@ -17,7 +17,6 @@ except ImportError:
     raise ImportError("\n<numpy> library is missing on your system."
           "\nTry: \n   C:\\pip install numpy on a window command prompt.")
 
-numpy.set_printoptions(threshold=sys.maxsize)
 
 # PYGAME IS REQUIRED
 try:
@@ -32,8 +31,7 @@ except ImportError:
 WIDTH = 1024
 HEIGHT = 768
 SCREEN = pygame.display.set_mode((WIDTH, HEIGHT), pygame.FULLSCREEN | pygame.SCALED)
-SCREEN.convert(32, RLEACCEL)
-SCREEN.set_alpha(None)
+
 
 # Load the background image
 try:
@@ -100,7 +98,7 @@ while GAME:
     SCREEN.blit(BACKGROUND, (0, 0))
     blend_inplace(source =SOURCE, destination =SCREEN, percentage =VALUE)
 
-    clock.tick(2000)
+    clock.tick()
     t = clock.get_fps()
     FRAME += 1
 
@@ -122,6 +120,5 @@ while GAME:
         VALUE = 0
         V = 0.2
 
-    #SOURCE = SOURCE_CP.copy()
 
 pygame.quit()

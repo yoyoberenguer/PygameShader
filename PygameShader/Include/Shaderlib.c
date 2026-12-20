@@ -24,8 +24,9 @@ gcc hello.o -shared -o libhello.so
 
 gcc -shared -o libhello.so -fPIC hello.c
 
-*/
+cl /O2 /fp:fast /GL ShaderLib.c /Fe:ShaderLib.exe
 
+*/
 #include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -35,51 +36,51 @@ gcc -shared -o libhello.so -fPIC hello.c
 #include <assert.h>
 #include <time.h>
 #include <omp.h>
-
-inline float * my_sort(float buffer[], int filter_size);
-
-inline void swap(int* a, int* b);
-inline int partition (int arr[], int low, int high);
-inline int * quickSort(int arr[], int low, int high);
-
-inline void new_swap(unsigned char* a, unsigned char* b);
-inline int new_partition (unsigned char arr[], int low, int high);
-inline unsigned char * new_quickSort(unsigned char arr[], int low, int high);
+#include <immintrin.h>
+#include <windows.h>
 
 
+//inline void new_swap(unsigned char* a, unsigned char* b);
+//inline int new_partition (unsigned char arr[], int low, int high);
+//inline unsigned char * new_quickSort(unsigned char arr[], int low, int high);
+static inline void new_quickSort(
+    unsigned char *arr,
+    int low,
+    int high
+);
 
-inline float Q_inv_sqrt(float number );
+
 inline float hue_to_rgb(float m1, float m2, float hue);
 
-inline struct hsl struct_rgb_to_hsl(const float r, const float g, const float b);
-inline struct rgb struct_hsl_to_rgb(const float h, const float s, const float l);
+static inline struct hsl struct_rgb_to_hsl(const float r, const float g, const float b);
+static inline struct rgb struct_hsl_to_rgb(const float h, const float s, const float l);
 
-inline struct rgb struct_hsv_to_rgb(const float h, const float s, const float v);
-inline struct hsv struct_rgb_to_hsv(const float r, const float g, const float b);
+static inline struct rgb struct_hsv_to_rgb(const float h, const float s, const float v);
+static inline struct hsv struct_rgb_to_hsv(const float r, const float g, const float b);
 
 inline struct yiq rgb_to_yiq(const float r, const float g, const float b);
 inline struct rgb yiq_to_rgb(const float y, const float i, const float q);
 
-inline float fmax_rgb_value(float red, float green, float blue);
-inline float fmin_rgb_value(float red, float green, float blue);
+static inline float fmax_rgb_value(const float red, const float green, const float blue);
+static inline float fmin_rgb_value(const float red, const float green, const float blue);
 
 inline struct rgb_color_int wavelength_to_rgb(int wavelength, float gamma);
 inline struct rgb_color_int wavelength_to_rgb_custom(int wavelength, int arr[], float gamma);
 
-inline float perlin(float x, float y);
-inline float randRangeFloat(float lower, float upper);
-inline int randRange(int lower, int upper);
+//inline float perlin(float x, float y);
+inline float randRangeFloat(const float lower, const float upper);
+inline int randRange(const int lower, const int upper);
 inline int get_largest(int arr[], int n);
-inline float min_f(float arr[], unsigned int n);
+inline float min_f(const float arr[], unsigned int n);
 inline struct s_min minf_struct(float arr[], unsigned int n);
 inline int min_c(int arr[], int n);
 inline unsigned int min_index(float arr[], unsigned int n);
 
-#define ONE_SIX 1.0/6.0
-#define ONE_THIRD 1.0 / 3.0
-#define TWO_THIRD 2.0 / 3.0
-#define ONE_255 1.0/255.0
-#define ONE_360 1.0/360.0
+#define ONE_SIX 1.0f/6.0f
+#define ONE_THIRD 1.0f / 3.0f
+#define TWO_THIRD 2.0f / 3.0f
+#define ONE_255 1.0f/255.0f
+#define ONE_360 1.0f/360.0f
 
 struct im_stats{
     float red_mean;
@@ -191,7 +192,7 @@ random_float=lower+(RAND_MAXrand()​)×(upper−lower)
 */
 
 // Generates a random floating-point number within the specified range [lower, upper].
-float randRangeFloat(float lower, float upper) {
+float randRangeFloat(const float lower, const float upper) {
     // rand() generates a random integer between 0 and RAND_MAX.
     // Dividing by RAND_MAX normalizes it to a range [0, 1].
     // Multiplying by (upper - lower) scales it to the desired range.
@@ -230,7 +231,7 @@ random_int=(rand()%(upper−lower+1))+lower
 
 */
 // Function to generate a random integer within a specified range
-int randRange(int lower, int upper)
+int randRange(const int lower, const int upper)
 {
     // rand() generates a random number, then we take the remainder of dividing it by the range size
     // (upper - lower + 1) to ensure the range is inclusive of both bounds.
@@ -239,647 +240,1000 @@ int randRange(int lower, int upper)
 }
 
 
+
+// NOTE: new version 1.0.12
+
+#if defined(_MSC_VER)
+__declspec(thread) static uint32_t rng_state = 0xCAFEBABEu;
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+static _Thread_local uint32_t rng_state = 0xCAFEBABEu;
+#else
+static __thread uint32_t rng_state = 0xCAFEBABEu;
+#endif
+// NOTE: new version 1.0.12
+
 /*
-fmax_rgb_value - Return the Maximum Value from RGB Components
-Description:
-
-The fmax_rgb_value function takes three floating-point values representing the RGB components of
-a color and returns the maximum value among them. The inputs are expected to be in the range [0.0, 255.0],
-which corresponds to the typical range for RGB components in many color models. This function is useful
-for tasks like determining the brightness or intensity of a color by finding the maximum component.
-Parameters:
-
-    red (float): The red component of the color, in the range [0.0, 255.0].
-    green (float): The green component of the color, in the range [0.0, 255.0].
-    blue (float): The blue component of the color, in the range [0.0, 255.0].
-
-Returns:
-
-The function returns the maximum value among the three RGB components (red, green, and blue).
-This value is a float representing the highest intensity among the RGB components.
-How It Works:
-
-    The function compares the values of red, green, and blue using a series of if and else statements.
-    It checks if red is greater than green and blue. If true, red is returned as the maximum.
-    If green is greater than both red and blue, green is returned.
-    If neither of the above conditions are met, then blue is returned as the maximum value.
-
-Formula:
-
-The maximum value max_value is computed as:
-max_value=max⁡(red,green,blue)
-max_value=max(red,green,blue)
-*/
-
-// All inputs have to be float precision (python float) in range [0.0 ... 255.0]
-// Output: return the maximum value from given RGB values (float precision).
-inline float fmax_rgb_value(float red, float green, float blue)
+ * xorshift32 - generate a fast 32-bit pseudo-random integer
+ * Thread-safe because rng_state is thread-local
+ */
+static inline uint32_t xorshift32_tls(void)
 {
-    if (red>green){
-        if (red>blue) {
-		    return red;
-	}
-		else {
-		    return blue;
-	    }
-    }
-    else if (green>blue){
-	    return green;
-	}
-    else {
-	    return blue;
-	}
+    rng_state ^= rng_state << 13;
+    rng_state ^= rng_state >> 17;
+    rng_state ^= rng_state << 5;
+    return rng_state;
 }
 
-// All inputs have to be float precision (python float) in range [0.0 ... 255.0]
-// Output: return the minimum value from given RGB values (float precision).
-inline float fmin_rgb_value(float red, float green, float blue)
+// NOTE: new version 1.0.12
+
+/*
+ * randRangeTLS
+ * ------------
+ * Generate a random integer in [lower, upper] inclusively.
+ * Thread-safe and bias-free using rejection sampling.
+ */
+static inline int randRangeTLS(int lower, int upper)
 {
-    if (red<green){
-        if (red<blue){
-            return red;
-        }
-    else{
-	    return blue;}
-    }
-    else if (green<blue){
-	    return green;
-	}
-    else{
-	    return blue;
-	}
-}
+    uint32_t range = (uint32_t)(upper - lower + 1);
+    if (range == 0) return lower;  // invalid range fallback
 
+    uint32_t limit = UINT32_MAX - (UINT32_MAX % range);
+    uint32_t r;
 
-inline float * my_sort(float buffer[], int filter_size){
-float temp=0;
-int i, j;
-for (i = 0; i < (filter_size - 1); ++i)
-    {
-        for (j = 0; j < filter_size - 1 - i; ++j )
-        {
-            if (buffer[j] > buffer[j+1])
-            {
-                temp = buffer[j+1];
-                buffer[j+1] = buffer[j];
-                buffer[j] = temp;
-            }
-        }
-    }
-return buffer;
+    do {
+        r = xorshift32_tls();
+    } while (r > limit);  // reject to remove modulo bias
+
+    return (int)(r % range) + lower;
 }
 
 
 
 
-// A utility function to swap two elements
-inline void swap(int* a, int* b)
+// NOTE: new version 1.0.12
+/*
+ * seed_rng_tls
+ * ------------
+ * Initialize (seed) the thread-local random number generator state.
+ *
+ * This function sets the initial state of the RNG for the *current thread*.
+ * Each thread maintains its own independent RNG state, ensuring thread safety
+ * without requiring locks or synchronization.
+ *
+ * Parameters:
+ *   seed (uint32_t) - User-provided seed value.
+ *
+ * Notes:
+ * - A seed value of zero is explicitly avoided because many simple PRNGs
+ *   (including xorshift variants) degenerate or get stuck when initialized
+ *   with zero.
+ * - If the provided seed is zero, a fixed non-zero fallback value
+ *   (0xA5A5A5A5) is used instead.
+ * - This function should be called once per thread before generating
+ *   random numbers to ensure unique and reproducible sequences.
+ */
+static inline void seed_rng_tls(uint32_t seed)
 {
-	int t = *a;
-	*a = *b;
-	*b = t;
+    /* Use the provided seed if non-zero; otherwise, use a safe default */
+    rng_state = seed ? seed : 0xA5A5A5A5u;
 }
 
-/* This function takes last element as pivot, places
-the pivot element at its correct position in sorted
-	array, and places all smaller (smaller than pivot)
-to left of pivot and all greater elements to right
-of pivot */
-inline int partition (int arr[], int low, int high)
+
+// NOTE: new version 1.0.12
+/*
+ * xorshift32
+ * ----------
+ * Very fast 32-bit pseudo-random number generator.
+ *
+ * Uses the xorshift algorithm:
+ *   - XOR and bit-shift operations only (no division or modulo)
+ *   - Extremely fast and suitable for simulations, games, DSP, etc.
+ *
+ * Note:
+ * - This is NOT cryptographically secure.
+ * - The static state variable preserves the generator state
+ *   between function calls.
+ */
+static inline uint32_t xorshift32(void)
 {
-	int pivot = arr[high]; // pivot
-	int i = (low - 1); // Index of smaller element
-    int j = 0;
-//    #pragma omp parallel shared(j, arr, pivot, i, low, high) //shared(total_Sum)
-//    {
-//    #pragma omp parallel
-//    {
-    for (j = low; j <= high- 1; j++)
-    {
-        // If current element is smaller than the pivot
-        if (arr[j] < pivot)
-        {
-            i++; // increment index of smaller element
-            swap(&arr[i], &arr[j]);
-        }
-    }
-//    }
-//    }
-	swap(&arr[i + 1], &arr[high]);
-	return (i + 1);
+    /* Internal PRNG state (initialized once) */
+    static uint32_t x = 0xCAFEBABEu;
+
+    /* Xorshift scrambling steps */
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+
+    /* Return next pseudo-random value */
+    return x;
 }
 
-/* The main function that implements QuickSort
-arr[] --> Array to be sorted,
-low --> Starting index,
-high --> Ending index */
-inline int * quickSort(int arr[], int low, int high)
+/*
+ * rand01Fast
+ * ----------
+ * Generates a fast random floating-point value in the range [0.0, 1.0).
+ *
+ * Technique:
+ * - Uses IEEE-754 float representation
+ * - Constructs a float in the range [1.0, 2.0)
+ * - Subtracts 1.0 to shift it into [0.0, 1.0)
+ *
+ * This avoids:
+ * - Division
+ * - Floating-point normalization
+ *
+ * Result:
+ * - Very fast conversion from integer RNG to float
+ * - Uniform distribution over the float mantissa
+ */
+static inline float rand01Fast(void)
 {
-	if (low < high)
-	{
-		/* pi is partitioning index, arr[p] is now
-		at right place */
-		int pi = partition(arr, low, high);
+    /* Type-punning union to reinterpret bits */
+    union {
+        uint32_t i;  /* Raw integer bits */
+        float    f;  /* IEEE-754 float */
+    } u;
 
-		// Separately sort elements before
-		// partition and after partition
-		quickSort(arr, low, pi - 1);
-		quickSort(arr, pi + 1, high);
-	}
-return arr;
+    /*
+     * Take the top 23 random bits (float mantissa size),
+     * insert them into the mantissa field,
+     * and set the exponent to 127 (1.0 in IEEE-754).
+     *
+     * Resulting float range: [1.0, 2.0)
+     */
+    u.i = (xorshift32() >> 9) | 0x3F800000u;
+
+    /* Shift range from [1.0, 2.0) to [0.0, 1.0) */
+    return u.f - 1.0f;
 }
 
-
-
-
-// A utility function to swap two elements
-inline void new_swap(unsigned char* a, unsigned char* b)
+/*
+ * randRangeFloatFast
+ * ------------------
+ * Generates a fast random floating-point value within a custom range.
+ *
+ * Parameters:
+ *   lower - Lower bound of the output range
+ *   upper - Upper bound of the output range
+ *
+ * Returns:
+ *   A random float in the range [lower, upper)
+ *
+ * Notes:
+ * - Uses rand01Fast() for speed
+ * - No error checking for lower > upper (caller responsibility)
+ */
+static inline float randRangeFloatFast(float lower, float upper)
 {
-	unsigned char t = *a;
-	*a = *b;
-	*b = t;
+    /* Scale [0.0,1.0) to [lower, upper) */
+    return lower + rand01Fast() * (upper - lower);
 }
 
-/* This function takes last element as pivot, places
-the pivot element at its correct position in sorted
-	array, and places all smaller (smaller than pivot)
-to left of pivot and all greater elements to right
-of pivot */
-inline int new_partition (unsigned char arr[], int low, int high)
+
+/**
+ * @brief Compute the maximum value among three RGB components.
+ *
+ * This function returns the largest value from the given red, green,
+ * and blue channel intensities. All inputs are expected to be in the
+ * range [0.0, 255.0], but the function does not enforce this.
+ *
+ * The implementation is branchless (uses ternary operators), which
+ * allows modern compilers to generate efficient instructions.
+ *
+ * @param red   Red channel value (float, typically [0.0, 255.0])
+ * @param green Green channel value (float, typically [0.0, 255.0])
+ * @param blue  Blue channel value (float, typically [0.0, 255.0])
+ *
+ * @return The maximum of red, green, and blue.
+ */
+static inline float fmax_rgb_value(
+    const float red,
+    const float green,
+    const float blue
+)
 {
-	unsigned char pivot = arr[high]; // pivot
-	int i = (low - 1); // Index of smaller element
-    int j = 0;
-//    #pragma omp parallel shared(j, arr, pivot, i, low, high) //shared(total_Sum)
-//    {
-//    #pragma omp parallel
-//    {
-    for (j = low; j <= high- 1; j++)
-    {
-        // If current element is smaller than the pivot
-        if (arr[j] < pivot)
-        {
-            i++; // increment index of smaller element
-            new_swap(&arr[i], &arr[j]);
-        }
-    }
-//    }
-//    }
-	new_swap(&arr[i + 1], &arr[high]);
-	return (i + 1);
+    const float max = (red > green) ? red : green;
+    return (max > blue) ? max : blue;
 }
 
-/* The main function that implements QuickSort
-arr[] --> Array to be sorted,
-low --> Starting index,
-high --> Ending index */
-inline unsigned char * new_quickSort(unsigned char arr[], int low, int high)
+
+
+/**
+ * @brief Compute the minimum value among three RGB components.
+ *
+ * This function returns the smallest value from the given red, green,
+ * and blue channel intensities. All inputs are expected to be in the
+ * range [0.0, 255.0], but the function does not enforce this.
+ *
+ * The implementation uses a branchless approach (ternary operators),
+ * allowing modern compilers to generate efficient instructions.
+ *
+ * @param red   Red channel value (float, typically [0.0, 255.0])
+ * @param green Green channel value (float, typically [0.0, 255.0])
+ * @param blue  Blue channel value (float, typically [0.0, 255.0])
+ *
+ * @return The minimum of red, green, and blue.
+ */
+static inline float fmin_rgb_value(
+    const float red,
+    const float green,
+    const float blue
+)
 {
-	if (low < high)
-	{
-		/* pi is partitioning index, arr[p] is now
-		at right place */
-		int pi = new_partition(arr, low, high);
-
-		// Separately sort elements before
-		// partition and after partition
-		new_quickSort(arr, low, pi - 1);
-		new_quickSort(arr, pi + 1, high);
-	}
-return arr;
+    const float min = (red < green) ? red : green;
+    return (min < blue) ? min : blue;
 }
 
 
-inline float Q_inv_sqrt( float number )
-{
-	long i;
-	float x2, y;
-	const float threehalfs = 1.5F;
 
-	x2 = number * 0.5F;
-	y  = number;
-	i  = * ( long * ) &y;                       // evil floating point bit level hacking
-	i  = 0x5f3759df - ( i >> 1 );               // what the fuck?
-	y  = * ( float * ) &i;
-	y  = y * ( threehalfs - ( x2 * y * y ) );   // 1st iteration
-
-	return y;
-}
-
-
-// Function to convert hue to RGB value based on the given parameters m1, m2, and h
-inline float hue_to_rgb(float m1, float m2, float h)
-{
-    // Ensure that hue 'h' is within the range [0.0, 1.0] (wraps or adjusts if out of bounds)
-    if ((fabsf(h) > 1.0f) && (h > 0.0f)) {
-        // Wrap 'h' into the [0, 1] range by using modulo operation
-        h = (float)fmodf(h, 1.0f);
-    }
-    else if (h < 0.0f) {
-        // If 'h' is negative, adjust it to be within the [0, 1] range
-        h = 1.0f - (float)fabsf(h);
-    }
-
-    // The following conditions compute the RGB value based on the adjusted hue
-    // 1. If hue is in the range [0, 1/6), compute the value using a linear interpolation
-    if (h < ONE_SIX) {
-        return m1 + (m2 - m1) * h * 6.0f;
-    }
-
-    // 2. If hue is in the range [1/6, 1/2), simply return 'm2' (a constant value)
-    if (h < 0.5f) {
-        return m2;
-    }
-
-    // 3. If hue is in the range [1/2, 2/3), compute the value using a linear interpolation
-    if (h < TWO_THIRD) {
-        return m1 + (m2 - m1) * (float)((float)TWO_THIRD - h) * 6.0f;
-    }
-
-    // 4. If hue is in the range [2/3, 1), return the base value 'm1'
-    return m1;
-}
 
 
 /*
-struct_rgb_to_hsl - Convert RGB to HSL Color Model
-Description:
-
-The struct_rgb_to_hsl function converts RGB (Red, Green, Blue) color values to the HSL
-(Hue, Saturation, Lightness) color model. The input RGB values should be in the normalized range [0.0, 1.0].
-The function returns a structure of type hsl containing the corresponding HSL values.
-Parameters:
-
-    r (float): The red component of the color, in the range [0.0, 1.0].
-    g (float): The green component of the color, in the range [0.0, 1.0].
-    b (float): The blue component of the color, in the range [0.0, 1.0].
-
-Returns:
-
-A struct hsl containing the converted HSL values:
-
-    h (float): The hue component of the color, in the range [0.0, 1.0] (normalized for full hue spectrum).
-    s (float): The saturation component of the color, in the range [0.0, 1.0].
-    l (float): The lightness component of the color, in the range [0.0, 1.0].
-
-How It Works:
-
-    Normalize Inputs: The function expects that the input RGB values (r, g, b) are in the normalized
-    range [0.0, 1.0]. If they are outside this range, the behavior is undefined.
-    Calculate Maximum and Minimum Values:
-        The maximum (cmax) and minimum (cmin) values of the RGB components are determined
-        using fmax_rgb_value and fmin_rgb_value.
-        The delta is the difference between cmax and cmin, representing the color contrast or saturation.
-    Calculate Lightness (L): The lightness is computed as the average of cmax and cmin.
-    Determine Saturation (S): If the delta is 0 (meaning the color is grayscale), saturation is set to 0.
-    Otherwise, it is calculated based on the relationship between the delta, cmax, and cmin.
-    Determine Hue (H):
-        The hue is calculated based on the dominant color component (r, g, or b)
-        and the relationship between the other components.
-        If delta is non-zero, hue is computed by determining the angle in the color wheel,
-        and the result is scaled to the [0.0, 360.0] range.
-
-Formula:
-
-    Lightness (L):
-
-L=cmax+cmin2
-L=2cmax+cmin​
-
-    Saturation (S):
-
-    If L <= 0.5, then:
-    S=δcmax+cmin
-    S=cmax+cminδ​
-    If L > 0.5, then:
-    S=δ2.0−cmax−cmin
-    S=2.0−cmax−cminδ​
-
-    Hue (H):
-    If cmax == r, then:
-
-H=60×(g−bδ)
-H=60×(δg−b​)
-
-If cmax == g, then:
-H=60×(b−rδ+2)
-H=60×(δb−r​+2)
-
-If cmax == b, then:
-H=60×(r−gδ+4)
-H=60×(δr−g​+4)
-
-    Hue normalization: The resulting hue H is normalized to the range [0.0, 1.0] by dividing by 360.0.
-
-*/
-// HSL: Hue, Saturation, Luminance
-// H: position in the spectrum
-// S: color saturation
-// L: color lightness
-// all inputs have to be float precision, (python float) in range [0.0 ... 1.0]
-// Outputs is a struct containing HSL values (float precision) normalized
-// h (°) = h * 360
-// s (%) = s * 100
-// l (%) = l * 100
-inline struct hsl struct_rgb_to_hsl(const float r, const float g, const float b)
+ * =============================================================================
+ * struct_rgb_to_hsl
+ * =============================================================================
+ *
+ * Convert normalized RGB values to normalized HSL.
+ *
+ * INPUT:
+ *     r, g, b : RGB components in [0.0f, 1.0f].
+ *
+ * OUTPUT:
+ *     hsl.h : Hue        [0.0f, 1.0f]
+ *     hsl.s : Saturation [0.0f, 1.0f]
+ *     hsl.l : Lightness  [0.0f, 1.0f]
+ *
+ * NOTES:
+ *     - Inputs are assumed to have already been validated.
+ *     - Hue is returned directly in normalized form.
+ *     - No fmodf() or fabsf() is required.
+ *     - The reciprocal of delta is calculated once and reused.
+ *     - Grayscale colors return H = 0 and S = 0.
+ *
+ * PERFORMANCE:
+ *     Designed for use in performance-critical code.
+ *     The function should be compiled with optimization enabled.
+ *
+ * =============================================================================
+ */
+static inline struct hsl struct_rgb_to_hsl(
+    const float r,
+    const float g,
+    const float b
+)
 {
-    // Assert that RGB values are within the normalized range [0.0, 1.0]
-    assert(r >= 0.0f && r <= 1.0f);
-    assert(g >= 0.0f && g <= 1.0f);
-    assert(b >= 0.0f && b <= 1.0f);
-
     struct hsl hsl_;
-    hsl_.h=0.0f;
-    hsl_.s=0.0f;
-    hsl_.l=0.0f;
 
-    float cmax=0.0f, cmin=0.0f, delta=0.0f, t;
+    /*
+     * Determine the maximum and minimum RGB components.
+     *
+     * These comparisons avoid calling fmaxf()/fminf() multiple times.
+     */
+    float cmax;
+    float cmin;
 
-    cmax = fmax_rgb_value(r, g, b);
-    cmin = fmin_rgb_value(r, g, b);
-    delta = (cmax - cmin);
-
-
-    float h=0.0f, l, s=0.0f;
-    l = (cmax + cmin) * 0.5f;
-
-    if (delta == 0) {
-    h = 0.0f;
-    s = 0.0f;
+    if (r > g) {
+        cmax = (r > b) ? r : b;
+        cmin = (g < b) ? g : b;
     }
     else {
-    	  if (cmax == r){
-    	        t = (g - b) / delta;
-    	        if ((fabsf(t) > 6.0f) && (t > 0.0f)) {
-                  t = (float)fmodf(t, 6.0f);
-                }
-                else if (t < 0.0f){
-                t = 6.0f - (float)fabsf(t);
-                }
-
-	            h = 60.0f * t;
-          }
-    	  else if (cmax == g){
-                h = 60.0f * (((b - r) / delta) + 2.0f);
-          }
-
-    	  else if (cmax == b){
-    	        h = 60.0f * (((r - g) / delta) + 4.0f);
-          }
-
-    	  if (l <=0.5f) {
-	            s=(delta/(cmax + cmin));
-	      }
-	  else {
-	        s=(delta/(2.0f - cmax - cmin));
-	  }
+        cmax = (g > b) ? g : b;
+        cmin = (r < b) ? r : b;
     }
 
-    hsl_.h = (float)(h * (float)ONE_360);
+    /*
+     * Calculate chroma (difference between maximum and minimum).
+     */
+    const float delta = cmax - cmin;
+
+    /*
+     * Lightness is the midpoint between the maximum and minimum channels.
+     */
+    const float l = (cmax + cmin) * 0.5f;
+
+    /*
+     * Grayscale:
+     *
+     *     R = G = B
+     *     delta = 0
+     *
+     * Hue is undefined and saturation is zero.
+     */
+    if (delta == 0.0f) {
+        hsl_.h = 0.0f;
+        hsl_.s = 0.0f;
+        hsl_.l = l;
+        return hsl_;
+    }
+
+    /*
+     * Calculate the reciprocal once.
+     *
+     * This replaces repeated divisions by delta.
+     */
+    const float delta_ = 1.0f / delta;
+
+    float h;
+
+    /*
+     * Calculate normalized hue directly.
+     *
+     * The factor 1/6 converts the hue sector calculation directly
+     * into the normalized [0.0f, 1.0f] range.
+     */
+    if (cmax == r) {
+        h = (g - b) * delta_ * ONE_SIX;
+
+        /*
+         * Wrap negative hue into [0.0f, 1.0f].
+         */
+        if (h < 0.0f)
+            h += 1.0f;
+    }
+    else if (cmax == g) {
+        h = (b - r) * delta_ * ONE_SIX + ONE_THIRD;
+    }
+    else {
+        h = (r - g) * delta_ * ONE_SIX + TWO_THIRD;
+    }
+
+    /*
+     * Calculate saturation.
+     *
+     * Standard HSL saturation:
+     *
+     *     S = delta / (cmax + cmin)              when L <= 0.5
+     *
+     *     S = delta / (2 - cmax - cmin)          when L > 0.5
+     *
+     * Use the reciprocal of the denominator to reduce the operation to
+     * multiplication.
+     */
+    float s;
+
+    if (l <= 0.5f) {
+        s = delta / (cmax + cmin);
+    }
+    else {
+        s = delta / (2.0f - cmax - cmin);
+    }
+
+    hsl_.h = h;
     hsl_.s = s;
     hsl_.l = l;
+
     return hsl_;
 }
 
 
+//
+//
+//// Function to convert hue to RGB value based on the given parameters m1, m2, and h
+//inline float hue_to_rgb(float m1, float m2, float h)
+//{
+//    // Ensure that hue 'h' is within the range [0.0, 1.0] (wraps or adjusts if out of bounds)
+//    if ((fabsf(h) > 1.0f) && (h > 0.0f)) {
+//        // Wrap 'h' into the [0, 1] range by using modulo operation
+//        h = (float)fmodf(h, 1.0f);
+//    }
+//    else if (h < 0.0f) {
+//        // If 'h' is negative, adjust it to be within the [0, 1] range
+//        h = 1.0f - (float)fabsf(h);
+//    }
+//
+//    // The following conditions compute the RGB value based on the adjusted hue
+//    // 1. If hue is in the range [0, 1/6), compute the value using a linear interpolation
+//    if (h < ONE_SIX) {
+//        return m1 + (m2 - m1) * h * 6.0f;
+//    }
+//
+//    // 2. If hue is in the range [1/6, 1/2), simply return 'm2' (a constant value)
+//    if (h < 0.5f) {
+//        return m2;
+//    }
+//
+//    // 3. If hue is in the range [1/2, 2/3), compute the value using a linear interpolation
+//    if (h < TWO_THIRD) {
+//        return m1 + (m2 - m1) * (float)((float)TWO_THIRD - h) * 6.0f;
+//    }
+//
+//    // 4. If hue is in the range [2/3, 1), return the base value 'm1'
+//    return m1;
+//}
+
+
 
 /*
-
-struct_hsl_to_rgb - Convert HSL to RGB Color Model
-Description:
-
-The struct_hsl_to_rgb function converts HSL (Hue, Saturation, Lightness) values to the RGB (Red, Green, Blue)
-color model. The function takes in HSL values and computes the corresponding RGB values in
-the normalized range [0.0, 1.0]. This function uses the HSL-to-RGB conversion formulas to
-generate the appropriate RGB values.
-Parameters:
-
-    h (float): The hue component of the color, in the range [0.0, 1.0]. Hue is normalized for
-    a full hue spectrum (360 degrees mapped to the range [0.0, 1.0]).
-    s (float): The saturation component of the color, in the range [0.0, 1.0]. A saturation of 0
-    results in a grayscale color, while 1 represents the full saturation (vibrant color).
-    l (float): The lightness component of the color, in the range [0.0, 1.0]. A value of 0.0
-    represents black, 1.0 represents white, and 0.5 represents a fully saturated color.
-
-Returns:
-
-A struct rgb containing the converted RGB values:
-
-    r (float): The red component of the color, in the range [0.0, 1.0].
-    g (float): The green component of the color, in the range [0.0, 1.0].
-    b (float): The blue component of the color, in the range [0.0, 1.0].
-
-How It Works:
-
-    Gray Color Handling (Saturation = 0):
-        If the saturation (s) is 0, the color is a shade of gray, and the RGB values are all
-        set to the lightness value (l), creating a neutral color (gray).
-    Lightness Adjustments:
-        If lightness (l) is less than or equal to 0.5, the m2 value is calculated using
-        m2 = l * (1.0 + s). This represents the adjusted maximum RGB component.
-        If lightness (l) is greater than 0.5, m2 is calculated as m2 = l + s - (l * s) to prevent oversaturation.
-    Calculate m1:
-        The m1 value is calculated as m1 = 2.0f * l - m2, which helps determine the lower bound of the RGB components.
-    Hue-to-RGB Conversion:
-        The hue is adjusted for the red, green, and blue components by adding or subtracting 1/3 to
-        determine the appropriate color shifts. These adjustments are passed to the helper function
-        hue_to_rgb, which calculates the RGB values for each channel.
-    RGB Final Values:
-        The final RGB values are calculated and returned as a structure containing the
-        normalized red, green, and blue components.
-*/
-// Convert HSL color model into RGB (red, green, blue)
-// all inputs have to be float precision, (python float) in range [0.0 ... 1.0]
-// outputs is a struct containing RGB values (float precision) normalized.
-// Convert HSL values to RGB
-inline struct rgb struct_hsl_to_rgb(const float h, const float s, const float l)
+ * =============================================================================
+ * hue_to_rgb
+ * =============================================================================
+ *
+ * Convert a hue value into a single normalized RGB component for HSL to RGB
+ * conversion.
+ *
+ * Parameters:
+ *
+ *     m1
+ *         Lower RGB boundary calculated from the HSL lightness and saturation.
+ *
+ *     m2
+ *         Upper RGB boundary calculated from the HSL lightness and saturation.
+ *
+ *     h
+ *         Hue value. Normally in the range [0.0f, 1.0f], but values outside
+ *         this range are accepted and wrapped when necessary.
+ *
+ * Returns:
+ *
+ *     A normalized RGB component in the range [0.0f, 1.0f].
+ *
+ * Hue handling:
+ *
+ *     Positive values greater than 1.0f are wrapped using fmodf().
+ *
+ *     Negative values are shifted by one full hue cycle. This is sufficient
+ *     for the HSL conversion because h - ONE_THIRD can only reach -1/3 when
+ *     the input hue is normalized to [0.0f, 1.0f].
+ *
+ * Performance:
+ *
+ *     - Removes the unnecessary fabsf() calls from the normal path.
+ *     - Removes unnecessary float casts.
+ *     - Computes (m2 - m1) * 6.0f only once.
+ *     - Keeps the original hue interpolation behavior.
+ *
+ * =============================================================================
+ */
+static inline float hue_to_rgb(
+    const float m1,
+    const float m2,
+    float h
+)
 {
-    struct rgb rgb_;  // Initialize the RGB structure to store the result
-    rgb_.r = 0.0f;    // Default value for Red channel
-    rgb_.g = 0.0f;    // Default value for Green channel
-    rgb_.b = 0.0f;    // Default value for Blue channel
-
-    float m2 = 0.0f, m1 = 0.0f;
-
-    // If saturation is 0, the color is a shade of gray (the RGB values are equal)
-    if (s == 0.0f) {
-        rgb_.r = l;  // Set all RGB components to the lightness value
-        rgb_.g = l;
-        rgb_.b = l;
-        return rgb_;  // Return the gray color (no hue or saturation)
+    /*
+     * Wrap positive hue values greater than one complete hue cycle.
+     *
+     * The normal HSL path does not usually enter this branch.
+     */
+    if (h > 1.0f) {
+        h = fmodf(h, 1.0f);
+    }
+    /*
+     * Wrap negative hue values.
+     *
+     * In the normal HSL -> RGB conversion, the minimum possible value is
+     * -ONE_THIRD, so adding one is sufficient.
+     */
+    else if (h < 0.0f) {
+        h += 1.0f;
     }
 
-    // Otherwise, calculate m2 and m1 based on the lightness (l) and saturation (s)
-    if (l <= 0.5f) {
-        // If lightness is <= 0.5, use this formula for m2
-        m2 = l * (1.0f + s);
+    /*
+     * Precompute the interpolation coefficient.
+     *
+     * This avoids calculating (m2 - m1) * 6.0f in multiple branches.
+     */
+    const float c = (m2 - m1) * 6.0f;
+
+    /*
+     * Hue range [0, 1/6):
+     *
+     * Linearly interpolate from m1 to m2.
+     */
+    if (h < ONE_SIX) {
+        return m1 + c * h;
     }
-    else {
-        // If lightness is > 0.5, use this formula for m2
-        m2 = l + s - (l * s);
+
+    /*
+     * Hue range [1/6, 1/2):
+     *
+     * The RGB component remains at the upper boundary m2.
+     */
+    if (h < 0.5f) {
+        return m2;
     }
 
-    // Calculate m1 using the formula based on m2 and l
-    m1 = 2.0f * l - m2;
+    /*
+     * Hue range [1/2, 2/3):
+     *
+     * Linearly interpolate from m2 back to m1.
+     */
+    if (h < TWO_THIRD) {
+        return m1 + c * (TWO_THIRD - h);
+    }
 
-    // Calculate RGB components using the hue and the m1, m2 values
-    // The hue is adjusted by adding/subtracting 1/3 to get the red, green, and blue components
-    rgb_.r = hue_to_rgb(m1, m2, (float)(h + ONE_THIRD));  // Red channel hue adjustment (h + 1/3)
-    rgb_.g = hue_to_rgb(m1, m2, h);                       // Green channel hue (no adjustment)
-    rgb_.b = hue_to_rgb(m1, m2, (float)(h - ONE_THIRD));  // Blue channel hue adjustment (h - 1/3)
-
-    return rgb_;  // Return the final RGB structure
+    /*
+     * Hue range [2/3, 1):
+     *
+     * The RGB component remains at the lower boundary m1.
+     */
+    return m1;
 }
 
+
+
 /*
-variables r, g, b are normalised color components
-Return a structure instead of pointers
-// outputs is a C structure containing 3 values, HSV (double precision)
-// to convert in % do the following:
-// h = h * 360.0
-// s = s * 100.0
-// v = v * 100.0
-*/
-// Convert RGB values to HSV
-inline struct hsv struct_rgb_to_hsv(const float r, const float g, const float b)
+ * =============================================================================
+ * struct_hsl_to_rgb
+ * =============================================================================
+ *
+ * Convert normalized HSL values to normalized RGB values.
+ *
+ * INPUT:
+ *     h : Hue        [0.0f, 1.0f]
+ *     s : Saturation [0.0f, 1.0f]
+ *     l : Lightness  [0.0f, 1.0f]
+ *
+ * OUTPUT:
+ *     struct rgb
+ *         r, g, b : RGB components in [0.0f, 1.0f]
+ *
+ * NOTES:
+ *     - Inputs are assumed to have already been validated.
+ *     - Hue is assumed to be normalized to [0.0f, 1.0f].
+ *     - The function is designed for performance-critical code.
+ *     - hue_to_rgb() expects its hue argument to be normalized.
+ *
+ * PERFORMANCE:
+ *     - No assertions or range checks are performed.
+ *     - No fmodf() or fabsf() is used.
+ *     - Hue wrapping uses simple additions/subtractions.
+ *     - Common intermediate values are calculated only once.
+ *
+ * =============================================================================
+ */
+static inline struct rgb struct_hsl_to_rgb(
+    const float h,
+    const float s,
+    const float l
+)
 {
-     // Assert that RGB values are within the normalized range [0.0, 1.0]
-    assert(r >= 0.0f && r <= 1.0f);
-    assert(g >= 0.0f && g <= 1.0f);
-    assert(b >= 0.0f && b <= 1.0f);
+    struct rgb rgb_;
 
-    // Initialize variables
-    float mx, mn;       // Max and min RGB values
-    float h = 0.0f;     // Hue, initialized to 0
-    float df, s, v;     // Delta, saturation, and value (brightness)
-    float df_;          // Inverse of delta for efficiency
-    struct hsv hsv_;    // Structure to store the final HSV values
-
-    // Find the maximum and minimum RGB values
-    mx = fmax_rgb_value(r, g, b);  // Max value
-    mn = fmin_rgb_value(r, g, b);  // Min value
-
-    // Calculate the difference between max and min RGB values
-    df = mx - mn;
-    df_ = 1.0f / df;  // Inverse of the delta for later use in hue calculations
-
-    // Hue calculation based on the max RGB value
-    if (mx == mn) {
-        // If the RGB values are the same (gray), there is no hue (undefined)
-        h = 0.0f;  // Gray does not have a hue
+    /*
+     * Grayscale:
+     *
+     * When saturation is zero, hue has no effect and all RGB channels
+     * are equal to the lightness.
+     */
+    if (s == 0.0f) {
+        rgb_.r = l;
+        rgb_.g = l;
+        rgb_.b = l;
+        return rgb_;
     }
-    else if (mx == r) {
-        // If red is the max, compute the hue based on green and blue
-        h = (float)fmodf(60.0f * ((g - b) * df_) + 360.0f, 360);
+
+    /*
+     * Calculate the upper RGB boundary.
+     *
+     * For L <= 0.5:
+     *
+     *     m2 = L * (1 + S)
+     *
+     * For L > 0.5:
+     *
+     *     m2 = L + S - L*S
+     */
+    const float m2 = (l <= 0.5f)
+        ? l * (1.0f + s)
+        : l + s - l * s;
+
+    /*
+     * Calculate the lower RGB boundary.
+     */
+    const float m1 = 2.0f * l - m2;
+
+    /*
+     * Hue offsets for the three RGB channels.
+     *
+     * Red   = H + 1/3
+     * Green = H
+     * Blue  = H - 1/3
+     */
+    float hr = h + ONE_THIRD;
+    float hg = h;
+    float hb = h - ONE_THIRD;
+
+    /*
+     * Wrap hue into [0.0f, 1.0f].
+     *
+     * Because h is guaranteed to be in [0,1], only one correction
+     * can ever be necessary for each offset.
+     */
+    if (hr >= 1.0f)
+        hr -= 1.0f;
+
+    if (hb < 0.0f)
+        hb += 1.0f;
+
+    /*
+     * Convert the three hue positions into RGB components.
+     */
+    rgb_.r = hue_to_rgb(m1, m2, hr);
+    rgb_.g = hue_to_rgb(m1, m2, hg);
+    rgb_.b = hue_to_rgb(m1, m2, hb);
+
+    return rgb_;
+}
+
+
+
+
+/*
+ * =============================================================================
+ * struct_rgb_to_hsv
+ * =============================================================================
+ *
+ * Convert a normalized RGB color to HSV.
+ *
+ * INPUT:
+ *     r, g, b
+ *         RGB components in the range [0.0f, 1.0f].
+ *
+ * OUTPUT:
+ *     struct hsv
+ *         h = Hue        [0.0f, 1.0f]
+ *         s = Saturation [0.0f, 1.0f]
+ *         v = Value      [0.0f, 1.0f]
+ *
+ * NOTES:
+ *     - Hue is returned directly in normalized form [0.0f, 1.0f].
+ *     - Grayscale colors have h = 0.0f and s = 0.0f.
+ *     - Black also produces h = 0.0f, s = 0.0f, v = 0.0f.
+ *     - No fmodf() is required.
+ *     - No degree-to-normalized conversion is required.
+ *     - The reciprocal of delta is calculated only when delta != 0.
+ *
+ * PERFORMANCE:
+ *     This version is intended for performance-critical code.
+ *     The input range is assumed to be guaranteed by the caller.
+ *
+ * =============================================================================
+ */
+static inline struct hsv struct_rgb_to_hsv(
+    const float r,
+    const float g,
+    const float b
+)
+{
+    struct hsv hsv_;
+
+    /* Find maximum and minimum RGB components. */
+    const float mx = fmax_rgb_value(r, g, b);
+    const float mn = fmin_rgb_value(r, g, b);
+
+    /* Value is the maximum RGB component. */
+    hsv_.v = mx;
+
+    /* Difference between maximum and minimum components. */
+    const float df = mx - mn;
+
+    /*
+     * Grayscale color:
+     *
+     *     r == g == b
+     *
+     * Hue is undefined and is conventionally represented by zero.
+     * Saturation is also zero.
+     */
+    if (df == 0.0f) {
+        hsv_.h = 0.0f;
+        hsv_.s = 0.0f;
+        return hsv_;
+    }
+
+    /*
+     * Calculate the reciprocal once.
+     *
+     * Multiplication by df_ is faster than performing the division
+     * repeatedly in the hue calculation.
+     */
+    const float df_ = 1.0f / df;
+
+    /*
+     * Saturation:
+     *
+     *     S = delta / maximum
+     *
+     * Since df != 0, mx is guaranteed to be non-zero.
+     */
+    hsv_.s = df / mx;
+
+    /*
+     * Calculate hue directly in normalized [0.0f, 1.0f] form.
+     *
+     * ONE_SIX = 1.0f / 6.0f
+     * ONE_THIRD = 1.0f / 3.0f
+     * TWO_3 = 2.0f / 3.0f
+     */
+    if (mx == r) {
+        hsv_.h = (g - b) * df_ * ONE_SIX;
+
+        /*
+         * Wrap negative hue into [0.0f, 1.0f].
+         */
+        if (hsv_.h < 0.0f)
+            hsv_.h += 1.0f;
     }
     else if (mx == g) {
-        // If green is the max, compute the hue based on red and blue
-        h = (float)fmodf(60.0f * ((b - r) * df_) + 120.0f, 360);
-    }
-    else if (mx == b) {
-        // If blue is the max, compute the hue based on red and green
-        h = (float)fmodf(60.0f * ((r - g) * df_) + 240.0f, 360);
-    }
+        hsv_.h = (b - r) * df_ * ONE_SIX + ONE_THIRD;
 
-    // Saturation calculation
-    if (mx == 0) {
-        // If the max value is 0 (black), there is no saturation
-        s = 0.0f;
+        /*
+         * The expression is normally already positive, but retain
+         * the correction to guarantee the normalized range.
+         */
+        if (hsv_.h < 0.0f)
+            hsv_.h += 1.0f;
     }
     else {
-        // Calculate saturation based on the value (mx)
-        s = df / mx;
+        hsv_.h = (r - g) * df_ * ONE_SIX + TWO_THIRD;
+
+        /*
+         * Wrap negative hue into [0.0f, 1.0f].
+         */
+        if (hsv_.h < 0.0f)
+            hsv_.h += 1.0f;
     }
 
-    // Value (brightness) is just the max RGB value
-    v = mx;
-
-    // Normalize hue to the range [0, 1] (i.e., divide by 360 if needed)
-    hsv_.h = (float)(h * (float)ONE_360);  // Assuming ONE_360 is 1/360
-    hsv_.s = s;  // Saturation
-    hsv_.v = v;  // Value (Brightness)
-
-    // Return the HSV structure
     return hsv_;
 }
 
-// Convert HSV color model into RGB (red, green, blue)
-// all inputs have to be double precision, (python float) in range [0.0 ... 1.0]
-// outputs is a C structure containing RGB values (double precision) normalized.
-// to convert for a pixel colors
-// r = r * 255.0
-// g = g * 255.0
-// b = b * 255.0
-// Convert HSV values to RGB
-inline struct rgb struct_hsv_to_rgb(const float h, const float s, const float v)
-{
-    int i;          // Index for hue sector (0 to 5)
-    float f, p, q, t;  // Intermediate variables for calculations
-    struct rgb rgb_;  // Structure to store the resulting RGB values
-    rgb_.r = 0.0f;    // Initialize red to 0
-    rgb_.g = 0.0f;    // Initialize green to 0
-    rgb_.b = 0.0f;    // Initialize blue to 0
 
-    // Case when saturation is 0, meaning the color is a shade of gray
-    if (s == 0.0f) {
-        // When saturation is 0, all RGB channels are equal to the value (v)
+/*
+ * ============================================================================
+ * struct_hsv_to_rgb
+ * ============================================================================
+ *
+ * Convert an HSV color to RGB.
+ *
+ * Parameters:
+ *     h : Hue value. Positive values are accepted and wrapped cyclically
+ *         every full rotation (1.0 = 360 degrees).
+ *     s : Saturation value.
+ *     v : Value/brightness.
+ *
+ * Returns:
+ *     RGB color with floating-point components.
+ *
+ * Notes:
+ *     - Hue must be greater than 0.0.
+ *     - Hue values greater than 1.0 are wrapped cyclically.
+ *     - A hue difference of 1.0 represents one complete 360-degree rotation.
+ *     - Saturation of zero produces a grayscale color.
+ *     - Input validation is intentionally omitted for performance.
+ * ============================================================================
+ */
+static inline struct rgb struct_hsv_to_rgb(
+    const float h,
+    const float s,
+    const float v
+)
+{
+    struct rgb rgb_;
+
+    /* Zero saturation produces a grayscale color. */
+    if (s == 0.0f)
+    {
         rgb_.r = v;
         rgb_.g = v;
         rgb_.b = v;
-        return rgb_;  // Return the grayscale RGB value
+        return rgb_;
     }
 
-    // Calculate the sector of the hue (h) in the color wheel (from 0 to 5)
-    i = (int)(h * 6.0f);  // Convert hue to one of 6 sectors (each 60 degrees)
+    /*
+     * Convert the hue to six sectors.
+     *
+     * Calculate h * 6 only once. Since h is positive, the integer
+     * sector index is also positive and can safely be wrapped with % 6.
+     */
+    const float h6 = h * 6.0f;
+    int i = (int)h6;
+    const float f = h6 - (float)i;
 
-    f = (h * 6.0f) - i;  // Fractional part of hue to help calculate the RGB interpolation
-    p = v * (1.0f - s);  // Calculate p: the value when the color is desaturated
-    q = v * (1.0f - s * f);  // Calculate q: the value at a specific hue point in the sector
-    t = v * (1.0f - s * (1.0f - f));  // Calculate t: the value at the other side of the hue sector
+    /* Wrap the sector index into the range [0, 5]. */
+    i %= 6;
 
-    // Ensure i is within the range [0, 5] by taking the modulus 6
-    i = i % 6;
+    /*
+     * Calculate the intermediate values.
+     *
+     * s * f is calculated once and reused by q and t.
+     */
+    const float sf = s * f;
+    const float p = v * (1.0f - s);
+    const float q = v * (1.0f - sf);
+    const float t = v * (1.0f - s + sf);
 
-    // Determine the RGB values based on the sector in the hue wheel
-    if (i == 0) {
-        // Red is the maximum, Green is t, Blue is p
+    /* Assign RGB components according to the hue sector. */
+    if (i == 0)
+    {
         rgb_.r = v;
         rgb_.g = t;
         rgb_.b = p;
     }
-    else if (i == 1) {
-        // Green is the maximum, Red is q, Blue is p
+    else if (i == 1)
+    {
         rgb_.r = q;
         rgb_.g = v;
         rgb_.b = p;
     }
-    else if (i == 2) {
-        // Green is the maximum, Blue is t, Red is p
+    else if (i == 2)
+    {
         rgb_.r = p;
         rgb_.g = v;
         rgb_.b = t;
     }
-    else if (i == 3) {
-        // Blue is the maximum, Green is q, Red is p
+    else if (i == 3)
+    {
         rgb_.r = p;
         rgb_.g = q;
         rgb_.b = v;
     }
-    else if (i == 4) {
-        // Blue is the maximum, Red is t, Green is p
+    else if (i == 4)
+    {
         rgb_.r = t;
         rgb_.g = p;
         rgb_.b = v;
     }
-    else if (i == 5) {
-        // Red is the maximum, Blue is q, Green is p
+    else
+    {
+        /* Sector 5. */
         rgb_.r = v;
         rgb_.g = p;
         rgb_.b = q;
     }
 
-    return rgb_;  // Return the RGB structure with the final values
+    return rgb_;
 }
+
+
+
+
+/*
+ * ============================================================================
+ * new_quickSort
+ * ============================================================================
+ *
+ * In-place quicksort for an array of unsigned 8-bit values.
+ *
+ * This implementation uses a three-way partitioning scheme:
+ *
+ *     [ < pivot ][ == pivot ][ > pivot ]
+ *
+ * Elements smaller than the pivot are moved to the left partition, elements
+ * equal to the pivot remain in the middle partition, and elements greater
+ * than the pivot are moved to the right partition.
+ *
+ * To reduce recursion depth, the smaller partition is sorted recursively
+ * while the larger partition is processed iteratively.
+ *
+ * Parameters:
+ *     arr  : Pointer to the array to sort.
+ *     low  : Lower index of the range to sort.
+ *     high : Upper index of the range to sort.
+ *
+ * Notes:
+ *     - The array is sorted in ascending order.
+ *     - Sorting is performed in-place.
+ *     - The function requires a valid, writable array.
+ *     - No additional array storage is required.
+ *     - The input range is inclusive: [low, high].
+ * ============================================================================
+ */
+static inline void new_quickSort(
+    unsigned char *arr,
+    int low,
+    int high
+)
+{
+    /*
+     * Continue processing while at least two elements remain in the
+     * current partition.
+     */
+    while (low < high)
+    {
+        /*
+         * Select the first element as the pivot.
+         */
+        unsigned char pivot = arr[low];
+
+        /*
+         * Three-way partition boundaries:
+         *
+         *     [low .. lt-1]  : elements smaller than pivot
+         *     [lt  .. i-1]   : elements equal to pivot
+         *     [i   .. gt]    : elements not yet classified
+         *     [gt+1 .. high] : elements greater than pivot
+         */
+        int lt = low;
+        int i  = low + 1;
+        int gt = high;
+
+        /*
+         * Partition the array into three regions:
+         *     values < pivot
+         *     values == pivot
+         *     values > pivot
+         */
+        while (i <= gt)
+        {
+            /*
+             * Current value belongs to the lower partition.
+             */
+            if (arr[i] < pivot)
+            {
+                unsigned char tmp = arr[lt];
+                arr[lt] = arr[i];
+                arr[i] = tmp;
+
+                /*
+                 * Expand the lower partition and advance to the next
+                 * unclassified element.
+                 */
+                ++lt;
+                ++i;
+            }
+            /*
+             * Current value belongs to the upper partition.
+             */
+            else if (arr[i] > pivot)
+            {
+                unsigned char tmp = arr[i];
+                arr[i] = arr[gt];
+                arr[gt] = tmp;
+
+                /*
+                 * The element swapped from the upper partition has not
+                 * yet been classified, so 'i' must not be incremented.
+                 */
+                --gt;
+            }
+            /*
+             * Current value is equal to the pivot.
+             */
+            else
+            {
+                ++i;
+            }
+        }
+
+        /*
+         * The partitioning is now complete:
+         *
+         *     [low .. lt-1] : < pivot
+         *     [lt  .. gt]   : == pivot
+         *     [gt+1 .. high]: > pivot
+         *
+         * Sort the smaller partition recursively and process the larger
+         * partition iteratively. This limits the maximum recursion depth.
+         */
+        if (lt - low < high - gt)
+        {
+            /*
+             * Recursively sort the smaller left partition.
+             */
+            new_quickSort(arr, low, lt - 1);
+
+            /*
+             * Continue iteratively with the larger right partition.
+             */
+            low = gt + 1;
+        }
+        else
+        {
+            /*
+             * Recursively sort the smaller right partition.
+             */
+            new_quickSort(arr, gt + 1, high);
+
+            /*
+             * Continue iteratively with the larger left partition.
+             */
+            high = lt - 1;
+        }
+    }
+}
+
+
 
 /*
 rgb_to_yiq - Convert RGB to YIQ Color Model
@@ -1053,104 +1407,150 @@ inline struct rgb yiq_to_rgb(const float y, const float i, const float q)
     return rgb_;
 }
 
-inline struct rgb_color_int wavelength_to_rgb(int wavelength, float gamma){
-    /*
 
-    == A few notes about color ==
 
-    Color   Wavelength(nm) Frequency(THz)
-    Red     620-750        484-400
-    Orange  590-620        508-484
-    Yellow  570-590        526-508
-    Green   495-570        606-526
-    Blue    450-495        668-606
-    Violet  380-450        789-668
 
-    f is frequency (cycles per second)
-    l (lambda) is wavelength (meters per cycle)
-    e is energy (Joules)
-    h (Plank's constant) = 6.6260695729 x 10^-34 Joule*seconds
-                         = 6.6260695729 x 10^-34 m^2*kg/seconds
-    c = 299792458 meters per second
-    f = c/l
-    l = c/f
-    e = h*f
-    e = c*h/l
+/**
+ * Convert a wavelength (in nanometers) to an approximate RGB color.
+ *
+ * This function maps a wavelength in the visible light spectrum
+ * (380 nm to 750 nm) to an RGB color using a piecewise approximation
+ * based on human visual perception.
+ *
+ * The algorithm is adapted from Dan Bruton’s method:
+ * http://www.physics.sfasu.edu/astro/color/spectra.html
+ *
+ * ------------------------------------------------------------------
+ * Visible spectrum ranges (approximate):
+ *
+ *   Violet : 380–440 nm
+ *   Blue   : 440–490 nm
+ *   Green  : 490–510 nm
+ *   Yellow : 510–580 nm
+ *   Orange : 580–645 nm
+ *   Red    : 645–750 nm
+ *
+ * ------------------------------------------------------------------
+ *
+ * Parameters
+ * ----------
+ * wavelength : int
+ *     Wavelength in nanometers. Expected range: [380, 750].
+ *
+ * gamma : float
+ *     Gamma correction factor. Typical values:
+ *       - 1.0 → linear
+ *       - >1  → darker tones
+ *       - <1  → brighter tones
+ *
+ * Returns
+ * -------
+ * struct rgb_color_int
+ *     RGB color with components in [0, 255].
+ *
+ * Notes
+ * -----
+ * - Uses piecewise linear interpolation per spectral band.
+ * - Applies gamma correction via powf().
+ * - Uses clamping + rounding to avoid overflow and banding.
+ * - Violet region applies stronger blue emphasis (gamma + 3).
+ *
+ * Performance
+ * -----------
+ * This function uses powf() and is relatively expensive.
+ * For high-performance rendering, consider using a LUT.
+ */
+inline struct rgb_color_int wavelength_to_rgb(int wavelength, float gamma)
+{
+    // --- Initialize output color (default: black) ---
+    struct rgb_color_int color = {0, 0, 0};
 
-    List of peak frequency responses for each type of
-    photoreceptor cell in the human eye:
-        S cone: 437 nm
-        M cone: 533 nm
-        L cone: 564 nm
-        rod:    550 nm in bright daylight, 498 nm when dark adapted.
-                Rods adapt to low light conditions by becoming more sensitive.
-                Peak frequency response shifts to 498 nm.
+    // --- Validate wavelength range ---
+    if (wavelength < 380 || wavelength > 750)
+        return color;
 
-    This converts a given wavelength of light to an
-    approximate RGB color value. The wavelength must be given
-    in nanometers in the range from 380 nm through 750 nm
-    (789 THz through 400 THz).
-
-    Based on code by Dan Bruton
-    http://www.physics.sfasu.edu/astro/color/spectra.html
-    */
-
-    struct rgb_color_int color;
-    color.r=(int)0;
-    color.g=(int)0;
-    color.b=(int)0;
-
-    float attenuation=0;
+    float attenuation = 0.0f;
+    float value = 0.0f;
 
     // VIOLET
-    if ((wavelength >= 380) & (wavelength <= 440))
+    if (wavelength <= 440)
     {
-      attenuation = 0.3f + 0.7f * (wavelength - 380.0f) / 60.0f;
+      float attenuation = 0.3f + 0.7f * (wavelength - 380.0f) / 60.0f;
       color.r = (int)fmaxf((powf((((380 - wavelength) / 60.0f) * attenuation), gamma) * 255.0f), 0);
 
       color.b = (int)(powf(attenuation, gamma + 3.0f) * 255.0f);
     }
 
-    // BLUE
-    else if((wavelength >=440) && (wavelength <= 490))
+    // ============================================================
+    // BLUE (440–490 nm)
+    // Blue full, green increasing
+    // ============================================================
+    else if (wavelength <= 490)
     {
-      color.g = (int)((float)powf((wavelength - 440) / 50.0f, gamma) * 255.0f);
-      color.b = 255;
+        float t = (wavelength - 440.0f) / 50.0f;
+
+        value = powf(t, gamma) * 255.0f;
+        color.g = (int)(fminf(fmaxf(value, 0.0f), 255.0f));
+
+        color.b = 255;
     }
 
-    // GREEN
-    else if ((wavelength>=490) && (wavelength <= 510)){
-      color.g = 255;
-      color.b = (int)((float)powf((510 - wavelength) / 20.0f, gamma) * 255.0f);
+    // ============================================================
+    // GREEN (490–510 nm)
+    // Green full, blue decreasing
+    // ============================================================
+    else if (wavelength <= 510)
+    {
+        float t = (510.0f - wavelength) / 20.0f;
+
+        color.g = 255;
+
+        value = powf(t, gamma) * 255.0f;
+        color.b = (int)(fminf(fmaxf(value, 0.0f), 255.0f));
     }
 
-    // YELLOW
-    else if ((wavelength>=510) && (wavelength <= 580)){
-      color.r = (int)((float)powf((wavelength - 510) / 70.0f, gamma) * 255.0f);
-      color.g = 255;
+    // ============================================================
+    // YELLOW (510–580 nm)
+    // Green full, red increasing
+    // ============================================================
+    else if (wavelength <= 580)
+    {
+        float t = (wavelength - 510.0f) / 70.0f;
 
-    }
-    // ORANGE
-    else if ((wavelength>=580) && (wavelength <= 645)){
-      color.r = 255;
-      color.g = (int)((float)powf((645 - wavelength) / 65.0f, gamma) * 255.0f);
-    }
-    // RED
-    else if ((wavelength>=645) && (wavelength <= 750)){
-      attenuation = 0.3f + 0.7f * (750 - wavelength) / 105.0f;
-      color.r = (int)((float)powf(attenuation, gamma) * 255.0f);
+        value = powf(t, gamma) * 255.0f;
+        color.r = (int)(fminf(fmaxf(value, 0.0f), 255.0f));
 
+        color.g = 255;
     }
 
+    // ============================================================
+    // ORANGE (580–645 nm)
+    // Red full, green decreasing
+    // ============================================================
+    else if (wavelength <= 645)
+    {
+        float t = (645.0f - wavelength) / 65.0f;
+
+        color.r = 255;
+
+        value = powf(t, gamma) * 255.0f;
+        color.g = (int)(fminf(fmaxf(value, 0.0f), 255.0f));
+    }
+
+    // ============================================================
+    // RED (645–750 nm)
+    // Red fades out toward infrared
+    // ============================================================
     else
     {
-    color.r = 0;
-    color.g = 0;
-    color.b = 0;
+        attenuation = 0.3f + 0.7f * (750.0f - wavelength) / 105.0f;
+
+        value = powf(attenuation, gamma) * 255.0f;
+        color.r = (int)(fminf(fmaxf(value, 0.0f), 255.0f));
     }
+
     return color;
 }
-
 
 
 
@@ -1226,84 +1626,56 @@ inline struct rgb_color_int wavelength_to_rgb_custom(int wavelength, int arr[], 
 
 
 
-
-/* Function to linearly interpolate between a0 and a1
- * Weight w should be in the range [0.0, 1.0]
- */
-float interpolate(float a0, float a1, float w) {
-    /* // You may want clamping by inserting:
-     * if (0.0 > w) return a0;
-     * if (1.0 < w) return a1;
-     */
-    return (a1 - a0) * w + a0;
-    /* // Use this cubic interpolation [[Smoothstep]] instead, for a smooth appearance:
-     * return (a1 - a0) * (3.0 - w * 2.0) * w * w + a0;
-     *
-     * // Use [[Smootherstep]] for an even smoother result with a second derivative equal to zero on boundaries:
-     * return (a1 - a0) * ((w * (w * 6.0 - 15.0) + 10.0) * w * w * w) + a0;
-     */
-}
-
-typedef struct {
-    float x, y;
-} vector2;
-
-/* Create pseudorandom direction vector
- */
-vector2 randomGradient(int ix, int iy) {
-    // No precomputed gradients mean this works for any number of grid coordinates
-    const unsigned w = 8 * sizeof(unsigned);
-    const unsigned s = w / 2; // rotation width
-    unsigned a = ix, b = iy;
-    a *= 3284157443; b ^= (a << s) | (a >> (w-s));
-    b *= 1911520717; a ^= (b << s) | (b >> (w-s));
-    a *= 2048419325;
-    float random = a * (3.14159265f / ~(~0u >> 1)); // in [0, 2*Pi]
-    vector2 v;
-    v.x = (float)sinf(random); v.y = (float)cosf(random);
-    return v;
-}
-
-// Computes the dot product of the distance and gradient vectors.
-float dotGridGradient(int ix, int iy, float x, float y) {
-    // Get gradient from integer coordinates
-    vector2 gradient = randomGradient(ix, iy);
-
-    // Compute the distance vector
-    float dx = x - (float)ix;
-    float dy = y - (float)iy;
-
-    // Compute the dot-product
-    return (dx*gradient.x + dy*gradient.y);
-}
-
-// Compute Perlin noise at coordinates x, y
-inline float perlin(float x, float y) {
-    // Determine grid cell coordinates
-    int x0 = (int)x;
-    int x1 = x0 + 1;
-    int y0 = (int)y;
-    int y1 = y0 + 1;
-
-    // Determine interpolation weights
-    // Could also use higher order polynomial/s-curve here
-    float sx = x - (float)x0;
-    float sy = y - (float)y0;
-
-    // Interpolate between grid point gradients
-    float n0, n1, ix0, ix1, value;
-
-    n0 = dotGridGradient(x0, y0, x, y);
-    n1 = dotGridGradient(x1, y0, x, y);
-    ix0 = interpolate(n0, n1, sx);
-
-    n0 = dotGridGradient(x0, y1, x, y);
-    n1 = dotGridGradient(x1, y1, x, y);
-    ix1 = interpolate(n0, n1, sx);
-
-    value = interpolate(ix0, ix1, sy);
-    return value;
-}
+//
+///* Function to linearly interpolate between a0 and a1
+// * Weight w should be in the range [0.0, 1.0]
+// */
+//float interpolate(float a0, float a1, float w) {
+//    /* // You may want clamping by inserting:
+//     * if (0.0 > w) return a0;
+//     * if (1.0 < w) return a1;
+//     */
+//    return (a1 - a0) * w + a0;
+//    /* // Use this cubic interpolation [[Smoothstep]] instead, for a smooth appearance:
+//     * return (a1 - a0) * (3.0 - w * 2.0) * w * w + a0;
+//     *
+//     * // Use [[Smootherstep]] for an even smoother result with a second derivative equal to zero on boundaries:
+//     * return (a1 - a0) * ((w * (w * 6.0 - 15.0) + 10.0) * w * w * w) + a0;
+//     */
+//}
+//
+//typedef struct {
+//    float x, y;
+//} vector2;
+//
+///* Create pseudorandom direction vector
+// */
+//vector2 randomGradient(int ix, int iy) {
+//    // No precomputed gradients mean this works for any number of grid coordinates
+//    const unsigned w = 8 * sizeof(unsigned);
+//    const unsigned s = w / 2; // rotation width
+//    unsigned a = ix, b = iy;
+//    a *= 3284157443; b ^= (a << s) | (a >> (w-s));
+//    b *= 1911520717; a ^= (b << s) | (b >> (w-s));
+//    a *= 2048419325;
+//    float random = a * (3.14159265f / ~(~0u >> 1)); // in [0, 2*Pi]
+//    vector2 v;
+//    v.x = (float)sinf(random); v.y = (float)cosf(random);
+//    return v;
+//}
+//
+//// Computes the dot product of the distance and gradient vectors.
+//float dotGridGradient(int ix, int iy, float x, float y) {
+//    // Get gradient from integer coordinates
+//    vector2 gradient = randomGradient(ix, iy);
+//
+//    // Compute the distance vector
+//    float dx = x - (float)ix;
+//    float dy = y - (float)iy;
+//
+//    // Compute the dot-product
+//    return (dx*gradient.x + dy*gradient.y);
+//}
 
 // C function to find maximum in arr[] of size n
 inline int get_largest(int arr[], int n)
@@ -1342,23 +1714,63 @@ inline int min_c(int arr[], int n)
 }
 
 
-
-// C function to find minimum in arr[] of size n
-// float array values
-inline float min_f(float arr[], unsigned int n)
+/**
+ * Compute the minimum value of a float array.
+ *
+ * This function scans a contiguous array of floating-point values
+ * and returns the smallest element.
+ *
+ * Parameters
+ * ----------
+ * arr : const float*
+ *     Pointer to the first element of the input array.
+ *     Must not be NULL.
+ *
+ * n : unsigned int
+ *     Number of elements in the array.
+ *     Must be greater than 0.
+ *
+ * Returns
+ * -------
+ * float
+ *     The minimum value found in the array.
+ *
+ * Preconditions
+ * -------------
+ * - `arr` must be a valid pointer to at least `n` elements.
+ * - `n > 0`
+ *
+ * Notes
+ * -----
+ * - Runs in O(n) time with a single pass.
+ * - No bounds checking is performed beyond assertions.
+ * - Suitable for performance-critical code (inlined).
+ *
+ * Warnings
+ * --------
+ * - If `arr` is NULL or `n == 0`, behavior is undefined in release
+ *   builds (asserts may be disabled).
+ */
+static inline float min_f(const float arr[], unsigned int n)
 {
-    unsigned int i=0;
+    // --- Validate input (debug only) ---
+    assert(arr != NULL);
+    assert(n > 0);
 
-    // Initialize minimum element
-    float min = arr[0];
+    // --- Initialize with first element ---
+    float min_val = arr[0];
 
-    // Find min value from array
-    for (i = 1; i < n; i++)
-        if (arr[i] < min)
-            min = arr[i];
-    return min;
+    // --- Iterate through remaining elements ---
+    for (unsigned int i = 1; i < n; i++)
+    {
+        // Update minimum if a smaller value is found
+        if (arr[i] < min_val)
+            min_val = arr[i];
+    }
+
+    // --- Return result ---
+    return min_val;
 }
-
 
 // C function to find minimum in arr[] of size n
 // float array values
@@ -1387,10 +1799,10 @@ inline struct s_min minf_struct(float arr[], unsigned int n)
 
 inline unsigned int min_index(float arr[], unsigned int n)
 {
-    register unsigned int i=0;
+    unsigned int i=0;
 
     // Initialize minimum element
-    register unsigned int index = 0;
+    unsigned int index = 0;
     float min = arr[0];
 
     // Find min value from array
@@ -1403,185 +1815,800 @@ inline unsigned int min_index(float arr[], unsigned int n)
 }
 
 
-int main(){
-return 0;
+//int main(){
+//};
+
+/*
+ * =============================================================================
+ * RGB <-> HSL CONVERSION TEST AND PERFORMANCE BENCHMARK
+ * =============================================================================
+ *
+ * This test program performs two tests on the RGB/HSL conversion functions:
+ *
+ * 1. PERFORMANCE BENCHMARK
+ * ------------------------
+ *    Measures the execution time of struct_rgb_to_hsl() using
+ *    QueryPerformanceCounter(), the high-resolution performance counter
+ *    provided by the Windows API.
+ *
+ *    A fixed RGB color is converted to HSL repeatedly for a large number
+ *    of iterations. The total execution time and average time per conversion
+ *    are then reported.
+ *
+ *    The input RGB components are normalized from the 8-bit range [0, 255]
+ *    to the floating-point range [0.0, 1.0].
+ *
+ *
+ * 2. EXHAUSTIVE RGB -> HSL -> RGB VALIDATION
+ * ------------------------------------------
+ *    Tests every possible 8-bit RGB color combination:
+ *
+ *        256 x 256 x 256 = 16,777,216 colors
+ *
+ *    Each RGB color is converted to HSL and then converted back to RGB:
+ *
+ *        RGB -> HSL -> RGB
+ *
+ *    The reconstructed RGB values are converted back to the 8-bit range
+ *    [0, 255] and compared with the original input values.
+ *
+ *    This provides an exhaustive round-trip test of the RGB/HSL conversion
+ *    functions for all possible 24-bit RGB colors.
+ *
+ *    The hue component is also checked to ensure that it remains within
+ *    the expected normalized range [0.0, 1.0].
+ *
+ *
+ * HSV / HSL COMPONENTS
+ * --------------------
+ *
+ *    HSL:
+ *
+ *        h = Hue
+ *        s = Saturation
+ *        l = Lightness
+ *
+ *    RGB:
+ *
+ *        r = Red
+ *        g = Green
+ *        b = Blue
+ *
+ *
+ * REQUIRED HEADERS
+ * ----------------
+ *    <stdio.h>    printf()
+ *    <math.h>     round(), fabs()
+ *    <windows.h>  LARGE_INTEGER, LONGLONG,
+ *                 QueryPerformanceFrequency(),
+ *                 QueryPerformanceCounter()
+ *
+ * =============================================================================
+ */
+
+int main(void)
+{
+    /*
+     * Structures used to store the results of the RGB <-> HSL conversions.
+     */
+    struct hsl hsl_;
+    struct rgb rgb_;
+
+    /*
+     * Individual HSL components:
+     *
+     *     h = Hue
+     *     l = Lightness
+     *     s = Saturation
+     */
+    double h, l, s;
+
+    /*
+     * Individual RGB components after converting the normalized RGB result
+     * back to the 8-bit [0, 255] range.
+     */
+    double r, g, b;
+
+    /*
+     * Loop counters used by the exhaustive RGB validation.
+     */
+    int i, j, k;
+
+    /*
+     * Number of failed tests.
+     *
+     * The program terminates immediately when the first error is detected,
+     * so this value will normally remain 0 or become 1.
+     */
+    int errors = 0;
+
+    /*
+     * Number of RGB -> HSL conversions performed by the benchmark.
+     *
+     * A large number of iterations reduces the relative influence of timer
+     * resolution and measurement overhead.
+     */
+    const long long iterations = 100000000LL;
+
+    /*
+     * ========================================================================
+     * PERFORMANCE BENCHMARK
+     * ========================================================================
+     *
+     * Benchmark struct_rgb_to_hsl() using a fixed RGB input.
+     *
+     * The RGB components are normalized from [0, 255] to [0.0, 1.0]:
+     *
+     *     R = 25  -> 25 / 255
+     *     G = 60  -> 60 / 255
+     *     B = 128 -> 128 / 255
+     *
+     * QueryPerformanceCounter() is used because it provides a high-resolution
+     * timer suitable for measuring very fast functions on Windows.
+     */
+    printf("Benchmarking struct_rgb_to_hsl()...\n");
+
+    /*
+     * Windows high-resolution performance-counter structures.
+     *
+     * frequency contains the number of counter ticks per second.
+     * begin and end contain the counter values before and after the benchmark.
+     */
+    LARGE_INTEGER frequency;
+    LARGE_INTEGER begin;
+    LARGE_INTEGER end;
+
+    /*
+     * Retrieve the frequency of the high-resolution performance counter.
+     *
+     * This value is required to convert counter ticks into seconds.
+     */
+    if (!QueryPerformanceFrequency(&frequency)) {
+        printf("QueryPerformanceFrequency failed.\n");
+        return -1;
+    }
+
+    /*
+     * Record the performance-counter value immediately before the benchmark.
+     */
+    if (!QueryPerformanceCounter(&begin)) {
+        printf("QueryPerformanceCounter(begin) failed.\n");
+        return -1;
+    }
+
+    /*
+     * Display the initial performance-counter value.
+     */
+    printf("BEGIN = %lld\n", begin.QuadPart);
+
+    /*
+     * Execute the RGB -> HSL conversion repeatedly.
+     *
+     * The result is stored in hsl_ so that the conversion result remains
+     * available after the benchmark.
+     */
+    for (i = 0; i < iterations; ++i) {
+        hsl_ = struct_rgb_to_hsl(
+            25.0 / 255.0,
+            60.0 / 255.0,
+            128.0 / 255.0
+        );
+    }
+
+    /*
+     * Record the performance-counter value immediately after the benchmark.
+     */
+    if (!QueryPerformanceCounter(&end)) {
+        printf("QueryPerformanceCounter(end) failed.\n");
+        return -1;
+    }
+
+    /*
+     * Display the final performance-counter value.
+     */
+    printf("END   = %lld\n", end.QuadPart);
+
+    /*
+     * Calculate the number of performance-counter ticks elapsed during
+     * the benchmark.
+     */
+    LONGLONG ticks = end.QuadPart - begin.QuadPart;
+
+    printf("TICKS = %lld\n", ticks);
+
+    /*
+     * Convert the elapsed counter ticks into seconds.
+     *
+     * frequency.QuadPart contains the number of counter ticks per second.
+     */
+    double time_spent =
+        (double)ticks / (double)frequency.QuadPart;
+
+    /*
+     * Display the total benchmark execution time.
+     */
+    printf("Total time: %.9f seconds\n", time_spent);
+
+    /*
+     * Display the number of RGB -> HSL conversions performed.
+     */
+    printf("Iterations: %lld\n", iterations);
+
+    /*
+     * Calculate the average execution time of one conversion.
+     *
+     * The result is displayed in nanoseconds:
+     *
+     *     seconds / iterations * 1,000,000,000
+     */
+    printf("Time/call: %.3f ns\n",
+           time_spent * 1.0e9 / (double)iterations);
+
+    /*
+     * ========================================================================
+     * EXHAUSTIVE RGB -> HSL -> RGB VALIDATION
+     * ========================================================================
+     *
+     * Test every possible 8-bit RGB color.
+     *
+     * The three nested loops generate all combinations of:
+     *
+     *     Red   = 0..255
+     *     Green = 0..255
+     *     Blue  = 0..255
+     *
+     * Total number of tested colors:
+     *
+     *     256 x 256 x 256 = 16,777,216
+     */
+    printf("\nTesting RGB -> HSL -> RGB...\n");
+
+    /*
+     * Iterate through every possible red channel value.
+     */
+    for (i = 0; i < 256; ++i) {
+
+        /*
+         * Iterate through every possible green channel value.
+         */
+        for (j = 0; j < 256; ++j) {
+
+            /*
+             * Iterate through every possible blue channel value.
+             */
+            for (k = 0; k < 256; ++k) {
+
+                /*
+                 * Convert the 8-bit RGB input from [0, 255] to normalized
+                 * floating-point RGB values in the [0.0, 1.0] range.
+                 */
+                hsl_ = struct_rgb_to_hsl(
+                    i / 255.0f,
+                    j / 255.0f,
+                    k / 255.0f
+                );
+
+                /*
+                 * Extract the HSL components from the result structure.
+                 */
+                h = hsl_.h;
+                l = hsl_.l;
+                s = hsl_.s;
+
+                /*
+                 * Verify that the hue is within its expected normalized range.
+                 *
+                 * Valid hue:
+                 *
+                 *     0.0 <= h <= 1.0
+                 *
+                 * A value outside this range indicates an invalid HSL result.
+                 */
+                if (h < 0.0 || h > 1.0) {
+                    printf("\nInvalid hue: %f", h);
+                    return -1;
+                }
+
+                /*
+                 * Convert the HSL value back to normalized RGB.
+                 *
+                 * The RGB components returned by struct_hsl_to_rgb() are
+                 * expected to be within the [0.0, 1.0] range.
+                 */
+                rgb_ = struct_hsl_to_rgb(h, s, l);
+
+                /*
+                 * Convert the normalized RGB components back to the
+                 * 8-bit [0, 255] range.
+                 *
+                 * round() removes small floating-point errors introduced
+                 * during the RGB -> HSL -> RGB conversion.
+                 */
+                r = round(rgb_.r * 255.0f);
+                g = round(rgb_.g * 255.0f);
+                b = round(rgb_.b * 255.0f);
+
+                /*
+                 * Compare the reconstructed RGB values with the original
+                 * 8-bit RGB input.
+                 *
+                 * fabs() is used because r, g, and b are double values.
+                 *
+                 * The tolerance of 0.1 ensures that the reconstructed
+                 * integer-valued channel must effectively match the original
+                 * RGB channel.
+                 */
+                if (fabs(i - r) > 0.1 ||
+                    fabs(j - g) > 0.1 ||
+                    fabs(k - b) > 0.1) {
+
+                    /*
+                     * Display the RGB color that caused the failure.
+                     */
+                    printf("\n\nRGB INPUT:  R:%d G:%d B:%d",
+                           i, j, k);
+
+                    /*
+                     * Display the reconstructed RGB values.
+                     */
+                    printf("\nRGB OUTPUT: R:%f G:%f B:%f",
+                           r, g, b);
+
+                    /*
+                     * Display the intermediate HSL values.
+                     */
+                    printf("\nHSL: H:%f L:%f S:%f\n",
+                           h, l, s);
+
+                    /*
+                     * Increment the error counter.
+                     *
+                     * The test terminates immediately below.
+                     */
+                    errors++;
+
+                    return -1;
+                }
+            }
+        }
+    }
+
+    /*
+     * If execution reaches this point, all 16,777,216 possible 8-bit RGB
+     * colors successfully passed the RGB -> HSL -> RGB round-trip test.
+     */
+    printf("All tests passed.\n");
+
+    /*
+     * Display the total number of detected errors.
+     */
+    printf("Errors: %d\n", errors);
+
+    /*
+     * Return 0 to indicate successful completion.
+     */
+    return 0;
 }
 
+/*
+ * =============================================================================
+ * RGB <-> HSV VALIDATION AND PERFORMANCE TEST
+ * =============================================================================
+ *
+ * This test program performs two independent tests on the RGB/HSV conversion
+ * functions:
+ *
+ * 1. PERFORMANCE BENCHMARK
+ * ------------------------
+ *    Measures the execution time of struct_rgb_to_hsv() over a large number
+ *    of iterations.
+ *
+ *    The same RGB color is converted repeatedly:
+ *
+ *        RGB -> HSV
+ *
+ *    The elapsed time is measured using clock(). The average execution time
+ *    per call is then calculated.
+ *
+ *    Note:
+ *    For highly accurate benchmarking of very fast functions on Windows,
+ *    QueryPerformanceCounter() is preferable to clock().
+ *
+ *
+ * 2. EXHAUSTIVE ROUND-TRIP VALIDATION
+ * -----------------------------------
+ *    Tests every possible 8-bit RGB color combination:
+ *
+ *        256 x 256 x 256 = 16,777,216 colors
+ *
+ *    Each RGB color is converted to HSV and then converted back to RGB:
+ *
+ *        RGB -> HSV -> RGB
+ *
+ *    The resulting RGB values are rounded back to the [0, 255] integer range
+ *    and compared with the original input values.
+ *
+ *    The test therefore verifies that the conversion functions preserve every
+ *    possible 8-bit RGB color through a complete RGB -> HSV -> RGB round trip.
+ *
+ *    A tolerance of 0.1 is used for the final RGB comparison. Because the
+ *    output values are rounded with round(), a correctly reconstructed
+ *    8-bit channel should normally differ from its original integer value
+ *    by no more than this tolerance.
+ *
+ *
+ *    The HSV components are also checked to ensure that hue remains within
+ *    the expected [0.0, 1.0] range.
+ *
+ *
+ * REQUIRED HEADERS
+ * ----------------
+ *    <stdio.h>    printf()
+ *    <time.h>     clock(), CLOCKS_PER_SEC
+ *    <math.h>     round(), fabs()
+ *
+ * =============================================================================
+ */
+
+/*
+ * =============================================================================
+ * RGB <-> HSV CONVERSION TEST AND PERFORMANCE BENCHMARK
+ * =============================================================================
+ *
+ * This test program performs two tests on the RGB/HSV conversion functions:
+ *
+ * 1. PERFORMANCE BENCHMARK
+ * ------------------------
+ *    Measures the execution time of struct_rgb_to_hsv() using
+ *    QueryPerformanceCounter(), the high-resolution performance counter
+ *    provided by the Windows API.
+ *
+ *    A fixed RGB color is converted to HSV repeatedly for a large number
+ *    of iterations. The total execution time and average time per conversion
+ *    are then reported.
+ *
+ *    The input RGB components are normalized from the 8-bit range [0, 255]
+ *    to the floating-point range [0.0, 1.0].
+ *
+ *
+ * 2. EXHAUSTIVE RGB -> HSV -> RGB VALIDATION
+ * ------------------------------------------
+ *    Tests every possible 8-bit RGB color combination:
+ *
+ *        256 x 256 x 256 = 16,777,216 colors
+ *
+ *    Each RGB color is converted to HSV and then converted back to RGB:
+ *
+ *        RGB -> HSV -> RGB
+ *
+ *    The reconstructed RGB values are converted back to the 8-bit range
+ *    [0, 255] and compared with the original input values.
+ *
+ *    This provides an exhaustive round-trip test of the RGB/HSV conversion
+ *    functions for all possible 24-bit RGB colors.
+ *
+ *    The hue component is also checked to ensure that it remains within
+ *    the expected normalized range [0.0, 1.0].
+ *
+ *
+ * REQUIRED HEADERS
+ * ----------------
+ *    <stdio.h>    printf()
+ *    <math.h>     round(), fabs()
+ *    <windows.h>  LARGE_INTEGER, LONGLONG,
+ *                 QueryPerformanceFrequency(),
+ *                 QueryPerformanceCounter()
+ *
+ * =============================================================================
+ */
+
+//int main(void)
+//{
+//    /*
+//     * Structures used to store the results of the RGB <-> HSV conversions.
+//     */
+//    struct hsv hsv_;
+//    struct rgb rgb_;
 //
-//int main(){
+//    /*
+//     * Individual HSV components:
+//     *
+//     *     h = Hue
+//     *     s = Saturation
+//     *     v = Value
+//     */
+//    double h, s, v;
 //
-//struct hsl hsl_;
-//struct rgb rgb_;
-//double h, l, s;
-//double r, g, b;
-//int i = 0, j = 0, k = 0;
+//    /*
+//     * Individual RGB components after converting the normalized RGB result
+//     * back to the 8-bit [0, 255] range.
+//     */
+//    double r, g, b;
 //
-//int n = 1000000;
-//double *ptr;
-//clock_t begin = clock();
+//    /*
+//     * Loop counters used by the exhaustive RGB validation.
+//     */
+//    int i, j, k;
 //
-///* here, do your time-consuming job */
-//for (i=0; i<=n; ++i){
-//hsl_ = struct_rgb_to_hsl(25.0/255.0, 60.0/255.0, 128.0/255.0);
-//}
-//clock_t end = clock();
-//double time_spent = (double)(end - begin) / CLOCKS_PER_SEC;
-//printf("\ntotal time %f :", time_spent);
+//    /*
+//     * Number of failed tests.
+//     *
+//     * The program terminates immediately when the first error is detected,
+//     * so this value will normally remain 0 or become 1.
+//     */
+//    int errors = 0;
 //
-//printf("\nTesting algorithm(s).");
-//n = 0;
+//    /*
+//     * Number of RGB -> HSV conversions performed by the benchmark.
+//     *
+//     * A large number of iterations reduces the relative influence of the
+//     * timer resolution and measurement overhead.
+//     */
+//    const long long iterations = 1000000000LL;
 //
-//for (i=0; i<256; i++){
-//    for (j=0; j<256; j++){
-//        for (k=0; k<256; k++){
+//    /*
+//     * ========================================================================
+//     * PERFORMANCE BENCHMARK
+//     * ========================================================================
+//     *
+//     * Benchmark struct_rgb_to_hsv() using a fixed RGB input.
+//     *
+//     * The RGB components are normalized from [0, 255] to [0.0, 1.0]:
+//     *
+//     *     R = 25  -> 25 / 255
+//     *     G = 60  -> 60 / 255
+//     *     B = 128 -> 128 / 255
+//     *
+//     * QueryPerformanceCounter() is used instead of clock() because it provides
+//     * a high-resolution timer suitable for measuring very fast functions.
+//     */
+//    printf("Benchmarking struct_rgb_to_hsv()...\n");
 //
-//            hsl_ = struct_rgb_to_hsl(i/255.0, j/255.0, k/255.0);
-//            h = hsl_.h;
-//            s = hsl_.s;
-//            l = hsl_.l;
+//    /*
+//     * Windows high-resolution performance-counter structures.
+//     *
+//     * frequency contains the number of counter ticks per second.
+//     * begin and end contain the counter values before and after the benchmark.
+//     */
+//    LARGE_INTEGER frequency;
+//    LARGE_INTEGER begin;
+//    LARGE_INTEGER end;
 //
-//            rgb_ = struct_hsl_to_rgb(h, s, l);
-//            r = round(rgb_.r * 255.0);
-//            g = round(rgb_.g * 255.0);
-//            b = round(rgb_.b * 255.0);
+//    /*
+//     * Retrieve the frequency of the high-resolution performance counter.
+//     *
+//     * This value is required to convert counter ticks into seconds.
+//     */
+//    if (!QueryPerformanceFrequency(&frequency)) {
+//        printf("QueryPerformanceFrequency failed.\n");
+//        return -1;
+//    }
 //
-////            printf("\n\nRGB VALUES:R:%i G:%i B:%i H:%f", i, j, k, h);
-////            printf("\nRGB VALUES:R:%f G:%f B:%f ", r, g, b);
-////            if (s > 1.0f) {
-////            printf("\n s>1 %f", s);
-////            }
-//            if (h > 1.0f) {
-//            printf("\n h>1 %f", h);
+//    /*
+//     * Record the performance-counter value immediately before the benchmark.
+//     */
+//    if (!QueryPerformanceCounter(&begin)) {
+//        printf("QueryPerformanceCounter(begin) failed.\n");
+//        return -1;
+//    }
+//
+//    /*
+//     * Display the initial counter value.
+//     *
+//     * This is mainly useful when debugging or verifying the timer.
+//     */
+//    printf("BEGIN = %lld\n", begin.QuadPart);
+//
+//    /*
+//     * Execute the RGB -> HSV conversion repeatedly.
+//     *
+//     * The result is stored in hsv_ so that the result of the conversion
+//     * remains available after the loop.
+//     */
+//    for (i = 0; i < iterations; ++i) {
+//        hsv_ = struct_rgb_to_hsv(
+//            25.0 / 255.0,
+//            60.0 / 255.0,
+//            128.0 / 255.0
+//        );
+//    }
+//
+//    /*
+//     * Record the performance-counter value immediately after the benchmark.
+//     */
+//    if (!QueryPerformanceCounter(&end)) {
+//        printf("QueryPerformanceCounter(end) failed.\n");
+//        return -1;
+//    }
+//
+//    /*
+//     * Display the final counter value.
+//     */
+//    printf("END   = %lld\n", end.QuadPart);
+//
+//    /*
+//     * Calculate the number of performance-counter ticks elapsed during
+//     * the benchmark.
+//     */
+//    LONGLONG ticks = end.QuadPart - begin.QuadPart;
+//
+//    printf("TICKS = %lld\n", ticks);
+//
+//    /*
+//     * Convert the elapsed counter ticks into seconds.
+//     *
+//     * frequency.QuadPart contains the number of counter ticks per second.
+//     */
+//    double time_spent =
+//        (double)ticks / (double)frequency.QuadPart;
+//
+//    /*
+//     * Display the total benchmark execution time.
+//     */
+//    printf("Total time: %.9f seconds\n", time_spent);
+//
+//    /*
+//     * Display the number of RGB -> HSV conversions performed.
+//     */
+//    printf("Iterations: %lld\n", iterations);
+//
+//    /*
+//     * Calculate the average execution time of one conversion.
+//     *
+//     * The result is displayed in nanoseconds:
+//     *
+//     *     seconds / iterations * 1,000,000,000
+//     */
+//    printf("Time/call: %.5f ns\n",
+//           time_spent * 1.0e9 / (double)iterations);
+//
+//    /*
+//     * ========================================================================
+//     * EXHAUSTIVE RGB -> HSV -> RGB VALIDATION
+//     * ========================================================================
+//     *
+//     * Test every possible 8-bit RGB color.
+//     *
+//     * The three nested loops generate all combinations of:
+//     *
+//     *     Red   = 0..255
+//     *     Green = 0..255
+//     *     Blue  = 0..255
+//     *
+//     * Total number of tested colors:
+//     *
+//     *     256 x 256 x 256 = 16,777,216
+//     */
+//    printf("\nTesting RGB -> HSV -> RGB...\n");
+//
+//    /*
+//     * Iterate through every possible red channel value.
+//     */
+//    for (i = 0; i < 256; ++i) {
+//
+//        /*
+//         * Iterate through every possible green channel value.
+//         */
+//        for (j = 0; j < 256; ++j) {
+//
+//            /*
+//             * Iterate through every possible blue channel value.
+//             */
+//            for (k = 0; k < 256; ++k) {
+//
+//                /*
+//                 * Convert the 8-bit RGB input from [0, 255] to normalized
+//                 * floating-point RGB values in the [0.0, 1.0] range.
+//                 */
+//                hsv_ = struct_rgb_to_hsv(
+//                    i / 255.0,
+//                    j / 255.0,
+//                    k / 255.0
+//                );
+//
+//                /*
+//                 * Extract the HSV components from the result structure.
+//                 */
+//                h = hsv_.h;
+//                s = hsv_.s;
+//                v = hsv_.v;
+//
+//                /*
+//                 * Verify that the hue is within its expected normalized range.
+//                 *
+//                 * Valid hue:
+//                 *
+//                 *     0.0 <= h <= 1.0
+//                 *
+//                 * A value outside this range indicates an invalid HSV result.
+//                 */
+//                if (h < 0.0 || h > 1.0) {
+//                    printf("\nInvalid hue: %f", h);
+//                    return -1;
+//                }
+//
+//                /*
+//                 * Convert the HSV value back to normalized RGB.
+//                 *
+//                 * The RGB components returned by struct_hsv_to_rgb() are
+//                 * expected to be within the [0.0, 1.0] range.
+//                 */
+//                rgb_ = struct_hsv_to_rgb(h, s, v);
+//
+//                /*
+//                 * Convert the normalized RGB components back to the
+//                 * 8-bit [0, 255] range.
+//                 *
+//                 * round() removes the small floating-point differences that
+//                 * can occur during the RGB -> HSV -> RGB conversion.
+//                 */
+//                r = round(rgb_.r * 255.0);
+//                g = round(rgb_.g * 255.0);
+//                b = round(rgb_.b * 255.0);
+//
+//                /*
+//                 * Compare the reconstructed RGB values with the original
+//                 * 8-bit RGB input.
+//                 *
+//                 * fabs() is used because r, g, and b are double values.
+//                 *
+//                 * The tolerance of 0.1 ensures that the reconstructed
+//                 * integer-valued channel must effectively match the original
+//                 * RGB channel.
+//                 */
+//                if (fabs(i - r) > 0.1 ||
+//                    fabs(j - g) > 0.1 ||
+//                    fabs(k - b) > 0.1) {
+//
+//                    /*
+//                     * Display the RGB color that caused the failure.
+//                     */
+//                    printf("\n\nRGB INPUT:  R:%d G:%d B:%d", i, j, k);
+//
+//                    /*
+//                     * Display the reconstructed RGB values.
+//                     */
+//                    printf("\nRGB OUTPUT: R:%f G:%f B:%f",
+//                           r, g, b);
+//
+//                    /*
+//                     * Display the intermediate HSV values.
+//                     */
+//                    printf("\nHSV: H:%f S:%f V:%f\n",
+//                           h, s, v);
+//
+//                    /*
+//                     * Increment the error counter.
+//                     *
+//                     * The test terminates immediately below, so this will
+//                     * normally only be incremented once.
+//                     */
+//                    errors++;
+//
+//                    return -1;
+//                }
 //            }
-//            if (h < 0.0f) {
-//            printf("\n h<0.0 %f", h);
-//            }
-////            if (l > 1.0f) {
-////            printf("\n l>1 %f", l);
-////            }
-//
-//
-//
-//            if (abs(i - r) > 0.1) {
-//                printf("\n\nRGB VALUES:R:%i G:%i B:%i ", i, j, k);
-//                    printf("\nRGB VALUES:R:%f G:%f B:%f ", r, g, b);
-//                printf("\n %f, %f, %f ", h, l, s);
-//                        n+=1;
-//                return -1;
-//            }
-//            if (abs(j - g) > 0.1){
-//                printf("\n\nRGB VALUES:R:%i G:%i B:%i ", i, j, k);
-//                    printf("\nRGB VALUES:R:%f G:%f B:%f ", r, g, b);
-//                printf("\n %f, %f, %f ", h, l, s);
-//                        n+=1;
-//                return -1;
-//            }
-//
-//            if (abs(k - b) > 0.1){
-//                printf("\n\nRGB VALUES:R:%i G:%i B:%i ", i, j, k);
-//                printf("\nRGB VALUES:R:%f G:%f B:%f ", r, g, b);
-//                printf("\n %f, %f, %f ", h, l, s);
-//                n+=1;
-//		        return -1;
-//
-//            }
-//
-//            }
-//
 //        }
 //    }
 //
+//    /*
+//     * If execution reaches this point, all 16,777,216 possible 8-bit RGB
+//     * colors successfully passed the RGB -> HSV -> RGB round-trip test.
+//     */
+//    printf("All tests passed.\n");
 //
-//printf("\nError(s) found n=%i", n);
-//return 0;
+//    /*
+//     * Display the total number of detected errors.
+//     */
+//    printf("Errors: %d\n", errors);
+//
+//    /*
+//     * Return 0 to indicate successful completion.
+//     */
+//    return 0;
 //}
 
-//
 
-//int main(){
-//
-//struct hsv hsv_;
-//struct rgb rgb_;
-//double h, s, v;
-//double r, g, b;
-//int i = 0, j = 0, k = 0;
-//
-//int n = 1000000;
-//double *ptr;
-//clock_t begin = clock();
-//
-///* here, do your time-consuming job */
-//for (i=0; i<=n; ++i){
-//hsv_ = struct_rgb_to_hsv(25.0/255.0, 60.0/255.0, 128.0/255.0);
-//}
-//clock_t end = clock();
-//double time_spent = (double)(end - begin) / CLOCKS_PER_SEC;
-//printf("\ntotal time %f :", time_spent);
-//
-//printf("\nTesting algorithm(s).");
-//n = 0;
-//
-//for (i=0; i<256; i++){
-//    for (j=0; j<256; j++){
-//        for (k=0; k<256; k++){
-//
-//            hsv_ = struct_rgb_to_hsv(i/255.0, j/255.0, k/255.0);
-//            h = hsv_.h;
-//            s = hsv_.s;
-//            v = hsv_.v;
-//            printf("\n\nHSV VALUES:H:%f S:%f V:%f", h, s, v);
-//            rgb_ = struct_hsv_to_rgb(h, s, v);
-//            r = round(rgb_.r * 255.0);
-//            g = round(rgb_.g * 255.0);
-//            b = round(rgb_.b * 255.0);
-//
-////            printf("\n\nRGB VALUES:R:%i G:%i B:%i H:%f", i, j, k, h);
-////            printf("\nRGB VALUES:R:%f G:%f B:%f ", r, g, b);
-////            if (s > 1.0f) {
-////            printf("\n s>1 %f", s);
-////            }
-//            if (h > 1.0f) {
-//            printf("\n h>1 %f", h);
-//            }
-//            if (h < 0.0f) {
-//            printf("\n h<0.0 %f", h);
-//            }
-////            if (l > 1.0f) {
-////            printf("\n l>1 %f", l);
-////            }
-//
-//
-//
-//            if (abs(i - r) > 0.1) {
-//                printf("\n\nRGB VALUES:R:%i G:%i B:%i ", i, j, k);
-//                    printf("\nRGB VALUES:R:%f G:%f B:%f ", r, g, b);
-//                printf("\n %f, %f, %f ", h, s, v);
-//                        n+=1;
-//                return -1;
-//            }
-//            if (abs(j - g) > 0.1){
-//                printf("\n\nRGB VALUES:R:%i G:%i B:%i ", i, j, k);
-//                    printf("\nRGB VALUES:R:%f G:%f B:%f ", r, g, b);
-//                printf("\n %f, %f, %f ", h, s, v);
-//                        n+=1;
-//                return -1;
-//            }
-//
-//            if (abs(k - b) > 0.1){
-//                printf("\n\nRGB VALUES:R:%i G:%i B:%i ", i, j, k);
-//                printf("\nRGB VALUES:R:%f G:%f B:%f ", r, g, b);
-//                printf("\n %f, %f, %f ", h, s, v);
-//                n+=1;
-//		        return -1;
-//
-//            }
-//
-//            }
-//
-//        }
-//    }
-//
-//
 //printf("\nError(s) found n=%i", n);
 //float hh;
 //hh = 1.2f;

@@ -1,3 +1,4 @@
+
 # cython: binding=False, boundscheck=False, wraparound=False, nonecheck=False, cdivision=True,
 # profile=False, initializedcheck=False, exceptval(check=False)
 # cython: optimize.use_switch=True
@@ -20,40 +21,6 @@
 Copyright Yoann Berenguer
 """
 
-# Cython Function Declarations
-
-# def - Basically, it’s Python
-
-# def is used for code that will be:
-
-#     Called directly from Python code with Python objects as arguments.
-#     Returns a Python object.
-
-# The generated code treats every operation as if it was dealing with Python
-# objects with Python consequences so it incurs a high overhead. def is safe
-# to use with no gotchas. Declaring the types of arguments and local types
-# (thus return values) can allow Cython to generate optimised code which speeds
-# up the execution. If the types are declared then a TypeError will be raised if
-# the function is passed the wrong types.
-
-# cdef - Basically, it’s C
-
-# cdef is used for Cython functions that are intended to be pure ‘C’ functions.
-# All types must be declared. Cython aggressively optimises the the code and there
-# are a number of gotchas. The generated code is about as fast as you can get though.
-
-# cdef declared functions are not visible to Python code that imports the module.
-
-# Take some care with cdef declared functions; it looks like you are writing
-# Python but actually you are writing C.
-
-# cpdef - It’s Both
-# cpdef functions combine both def and cdef by creating two functions;
-# a cdef for C types and a def fr Python types. This exploits early binding
-# so that cpdef functions may be as fast as possible when using C fundamental
-# types (by using cdef). cpdef functions use dynamic binding when passed Python
-# objects and this might much slower, perhaps as slow as def declared functions.
-
 import warnings
 
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -69,6 +36,7 @@ except ImportError:
           "\nTry: \n   C:\\pip install numpy on a window command prompt.")
 
 cimport numpy as np
+np.import_array()
 
 try:
     cimport cython
@@ -116,14 +84,6 @@ except ImportError:
           "\nTry: \n   C:\\pip install cython on a window command prompt.")
 
 
-cimport numpy as np
-
-from libc.math cimport sqrtf as sqrt, atan2f as atan2, sinf as sin,\
-    cosf as cos, nearbyintf as nearbyint, expf as exp, powf as pow, floorf as floor
-from libc.stdlib cimport malloc, rand, free
-from libc.math cimport roundf as round_c, fminf as fmin, fmaxf as fmax
-from libc.stdio cimport printf
-from libc.string cimport memcpy
 from PygameShader.config import OPENMP, THREAD_NUMBER, __VERSION__
 
 cdef int THREADS = 1
@@ -132,7 +92,6 @@ if OPENMP:
      THREADS = THREAD_NUMBER
 
 DEF SCHEDULE = 'static'
-
 
 @cython.binding(False)
 @cython.boundscheck(False)
@@ -404,6 +363,7 @@ cdef inline void blend_add_surface_c(image1, image2):
 
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -412,87 +372,160 @@ cdef inline void blend_add_surface_c(image1, image2):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
 cpdef inline void blend_add_array(
-    unsigned char [:, :, :] rgb_array1,
-    const unsigned char [:, :, :] rgb_array2):
-
+    unsigned char[:, :, :] dst_array,
+    const unsigned char[:, :, :] src_array
+):
     """
-    Performs additive blending of two RGB arrays in place.
+    Perform additive blending of two RGB/RGBA arrays in-place.
+
+    Each pixel component from `src_array` is added to the corresponding
+    component in `dst_array`. The result is written directly into
+    `dst_array`.
 
     Parameters
     ----------
-    rgb_array1 : unsigned char[:, :, :]
-        The first RGB array. The result is stored in this array.
+    dst_array : unsigned char[:, :, :]
+        Destination image array of shape (height, width, channels).
+        The blended result is stored in this array.
 
-    rgb_array2 : unsigned char[:, :, :]
-        The second RGB array, which is added to `rgb_array1`.
+    src_array : unsigned char[:, :, :]
+        Source image array of shape (height, width, channels).
+        Must have the same dimensions and number of channels as
+        `dst_array`.
 
-    Notes
-    -----
-    The operation clamps values to the range [0, 255] to prevent overflow.
-    """
+    Returns
+    -------
+    None
 
-    blend_add_array_c(rgb_array1, rgb_array2)
+    Raises
+    ------
+    ValueError
+        If either array does not have 3 (RGB) or 4 (RGBA) channels.
 
-
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cdef inline void blend_add_array_c(
-    unsigned char [:, :, :] rgb_array1,
-    const unsigned char [:, :, :] rgb_array2):
-
-    """
-    Performs additive blending of two RGB arrays in place.
-
-    Parameters
-    ----------
-    rgb_array1 : unsigned char[:, :, :]
-        The first RGB array. The result is stored in this array.
-
-    rgb_array2 : unsigned char[:, :, :]
-        The second RGB array, which is added to `rgb_array1`.
+    ValueError
+        If the source and destination arrays do not have identical
+        dimensions.
 
     Notes
     -----
-    The operation clamps values to the range [0, 255] to prevent overflow.
+    Additive blending is performed using saturated arithmetic:
+
+        result = min(dst + src, 255)
+
+    preventing overflow of 8-bit color components.
     """
 
     cdef:
+        Py_ssize_t src_h, src_w
+        Py_ssize_t dst_h, dst_w
+        unsigned short src_channels
+        unsigned short dst_channels
 
+    # Retrieve source array dimensions
+    src_h, src_w, src_channels = src_array.shape[:3]
+
+    # Validate source format
+    if src_channels not in (3, 4):
+        raise ValueError(
+            "Source array must have 3 (RGB) or 4 (RGBA) channels"
+        )
+
+    # Retrieve destination array dimensions
+    dst_h, dst_w, dst_channels = dst_array.shape[:3]
+
+    # Validate destination format
+    if dst_channels not in (3, 4):
+        raise ValueError(
+            "Destination array must have 3 (RGB) or 4 (RGBA) channels"
+        )
+
+    # Both arrays must have identical dimensions
+    if (
+        src_h != dst_h or
+        src_w != dst_w or
+        src_channels != dst_channels
+    ):
+        raise ValueError(
+            "Source and destination arrays must have identical dimensions"
+        )
+
+    # Perform additive blending in-place
+    blend_add_array_c(dst_array, src_array, src_w, src_h)
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+cdef inline void blend_add_array_c(
+    unsigned char[:, :, :] dst_array,
+    const unsigned char[:, :, :] src_array,
+    const Py_ssize_t w,
+    const Py_ssize_t h
+) nogil:
+    """
+    Additively blend two RGB images in-place.
+
+    Each color component from `src_array` is added to the corresponding
+    component in `dst_array`. Results are clamped to the valid 8-bit
+    range [0, 255] to prevent overflow.
+
+    Parameters
+    ----------
+    dst_array : unsigned char[:, :, :]
+        Destination image array. Modified in-place.
+
+    src_array : unsigned char[:, :, :]
+        Source image array.
+
+    w : Py_ssize_t
+        Image width in pixels.
+
+    h : Py_ssize_t
+        Image height in pixels.
+
+    Notes
+    -----
+    This function assumes that both arrays have identical dimensions and
+    a compatible channel layout. Validation is expected to be performed
+    by the caller.
+    """
+
+    cdef:
         unsigned int c1, c2, c3
-        int i=0, j=0
-        Py_ssize_t w = rgb_array1.shape[0]
-        Py_ssize_t h = rgb_array1.shape[1]
-        unsigned char * r
-        unsigned char * g
-        unsigned char * b
+        Py_ssize_t i, j
 
+    # Process image columns in parallel
+    for i in prange(w, schedule=SCHEDULE, num_threads=THREADS):
 
-    with nogil:
+        # Iterate over rows
+        for j in range(h):
 
-        for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
+            # Add corresponding RGB components
+            c1 = dst_array[j, i, 0] + src_array[j, i, 0]
+            c2 = dst_array[j, i, 1] + src_array[j, i, 1]
+            c3 = dst_array[j, i, 2] + src_array[j, i, 2]
 
-            for i in range(w):
-
-                r = &rgb_array1[i, j, 0]
-                g = &rgb_array1[i, j, 1]
-                b = &rgb_array1[i, j, 2]
-
-                c1 = r[0] + rgb_array2[i, j, 0]
-                c2 = g[0] + rgb_array2[i, j, 1]
-                c3 = b[0] + rgb_array2[i, j, 2]
-
-                r[0] = c1 if c1 < 255 else 255
-                g[0] = c2 if c2 < 255 else 255
-                b[0] = c3 if c3 < 255 else 255
+            # Saturate results to the valid uint8 range
+            dst_array[j, i, 0] = <unsigned char>(
+                255 if c1 > 255 else c1
+            )
+            dst_array[j, i, 1] = <unsigned char>(
+                255 if c2 > 255 else c2
+            )
+            dst_array[j, i, 2] = <unsigned char>(
+                255 if c3 > 255 else c3
+            )
 
 
 

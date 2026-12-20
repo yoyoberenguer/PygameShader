@@ -19,84 +19,13 @@
 Copyright Yoann Berenguer
 """
 
-"""
-Purpose of This Library
-=======================
 
-This library is designed for **high-performance image processing** with a focus on **efficiency
-and low-level memory management**.
-It leverages **Cython and NumPy** to provide fast image operations, including **resizing,
- format conversions, pixel manipulations, and color channel analysis**.
-By using memory views and Cython optimizations, the library ensures minimal overhead when
-processing images in **RGB and RGBA formats**.
-
-Key Features
-============
-
-- **Efficient Image Manipulation**: Functions to resize, transform, and reformat images with minimal processing overhead.
-- **Memory-Efficient Buffer Handling**: Converts images to and from compact buffer representations for efficient storage and processing.
-- **Pixel-Level Operations**: Supports pixel indexing, blending, and mapping/unmapping between color representations.
-- **Alpha Channel Handling**: Enables operations such as alpha removal, binary masking, and blending with transparency.
-- **Performance Optimizations**: Uses Cython’s `nogil` operations for multi-threading and fast execution.
-- **Comparison and Analysis Tools**: Functions for comparing PNG images and analyzing color channels.
-
-Library Functional Overview
-===========================
-
-This library provides several core functionalities for working with images:
-
-Image Resizing & Buffer Manipulation
-------------------------------------
-
-- ``resize_array()``: Resize an RGB image efficiently.
-- ``bufferize()`` / ``unbufferize()``: Convert images to and from compact buffer formats.
-- ``flip_bgra_buffer()`` / ``bgr_buffer_transpose()``: Perform buffer-based transformations.
-
-Pixel Mapping & Indexing
-------------------------
-
-- ``mapping_array()`` / ``unmapping_array()``: Convert RGB images to indexed formats and vice versa.
-- ``index3d_to_1d()`` / ``index1d_to_3d()``: Handle pixel coordinate transformations.
-
-Alpha Channel Processing
-------------------------
-
-- ``RemoveAlpha()``: Strip the alpha channel from an RGBA image.
-- ``make_rgba_array()``: Combine an RGB image with an alpha mask.
-- ``binary_mask()``: Generate binary masks from alpha values.
-
-Image Blending & Comparison
----------------------------
-
-- ``blend_pixel_mapped_arrays()``: Blend images using mapped pixel values.
-- ``compare_png24bit()`` / ``compare_png32bit()``: Compare images for similarity.
-
-Image Analysis
---------------
-
-- ``get_rgb_channel_means()``: Compute average color values per channel.
-- ``analyze_image_channels()``: Extract statistical insights from an image.
-
-Target Applications
-===================
-
-- **Game Development**: Handling and processing game textures efficiently.
-- **Computer Vision**: Preprocessing images for machine learning models.
-- **Graphics Software**: Performing transformations, blending, and format conversions.
-- **Embedded Systems**: Optimized image handling in memory-constrained environments.
-- **Scientific Image Analysis**: Extracting statistics and performing pixel-level computations.
-
-Summary
-=======
-
-This **Cython-based image processing library** provides **high-performance image transformations, buffer manipulation, and alpha channel handling**.
-With optimized **resizing, mapping, blending, and analysis functions**, it is designed for applications needing **fast, memory-efficient image processing**.
-Its **low-level optimizations** make it particularly well-suited for **real-time graphics, computer vision, and game development**.
-
-"""
-
+from libc.stdint cimport uintptr_t
+from libc.stdio cimport printf
+from libc.stddef cimport ptrdiff_t
 
 cimport numpy as np
+np.import_array()
 
 cdef extern from 'Include/Shaderlib.c':
 
@@ -134,170 +63,262 @@ cdef extern from 'Include/Shaderlib.c':
         float b
 
 
-# TODO CHECK NOGIL ? WHY SOME CDEF FUNC DOESN'T HAVE NOGIL
+
+cpdef bint is_contiguous(
+    object surface,
+    bint show=*
+)
+
+cdef bint is_contiguous_c(
+    object surface,
+    bint show=*
+)
 
 
 # New version 1.0.11
-cpdef np.ndarray[np.uint8_t, ndim=3] RemoveAlpha(
-    const unsigned char[:, :, :] rgba_array)
+cpdef np.ndarray[np.uint8_t, ndim=3] remove_alpha(
+    object rgba
+)
 
 
-cpdef unsigned char [:, :, ::1] resize_array(
-    const unsigned char [:, :, :] rgb_array,
+cdef unsigned char[:, :, :] remove_alpha_c(
+    const Py_ssize_t w,
+    const Py_ssize_t h,
+    const unsigned char[:, :, :] rgba_array,
+    unsigned char[:, :, ::1] rgb_array
+)nogil
+
+
+
+cpdef np.ndarray[np.uint8_t, ndim=3] resize_array(
+    object rgb_array,
     const Py_ssize_t w2,
-    const Py_ssize_t h2)
+    const Py_ssize_t h2,
+    bint has_alpha = *
+)
 
 cdef unsigned char [:, :, ::1] resize_array_c(
     const unsigned char [:, :, :] rgb_array,
+    unsigned char [:, :, ::1] new_array,
+    const Py_ssize_t w,
+    const Py_ssize_t h,
     const Py_ssize_t w2,
-    const Py_ssize_t h2)
+    const Py_ssize_t h2,
+    const unsigned char bytesize,
+    bint has_alpha = *
+)nogil
 
-
-cpdef  unsigned char [:, :, :] make_rgba_array(
-    const unsigned char [:, :, :] rgb_,
-    const unsigned char [:, :] alpha_,
-    bint transpose_ = *
+cpdef unsigned char[::1] resize1d(
+    object bgr_array,
+    const Py_ssize_t w,
+    const Py_ssize_t h,
+    const Py_ssize_t w2,
+    const Py_ssize_t h2,
+    const unsigned char bytesize,
+    bint has_alpha=*
 )
-cdef  unsigned char [:, :, :] make_rgba_array_c(
-    const unsigned char [:, :, :] rgb_,
-    const unsigned char [:, :] alpha_,
-    bint transpose_ = *
+
+
+cdef unsigned char[::1] resize1d_c(
+    const unsigned char[::1] src_array,
+    const Py_ssize_t w,
+    const Py_ssize_t h,
+    const Py_ssize_t w2,
+    const Py_ssize_t h2,
+    const unsigned char bytesize,
+    bint has_alpha=*
 )
 
+cpdef unsigned char[:, :, :] compose_rgba(
+    object rgb,
+    object alpha,
+    bint transpose=*
+)
 
-cpdef alpha_array_to_surface(const unsigned char[:, :] array)
+cdef unsigned char[:, :, :] compose_rgba_c(
+    const Py_ssize_t w,
+    const Py_ssize_t h,
+    const unsigned char[:, :, :] rgb_array,
+    const unsigned char[:, :] alpha_array,
+    unsigned char [:, :, ::1] rgba_array,
+    bint transpose=*
+)nogil
+
+
+
+cpdef alpha_to_surface(
+    object alpha,
+    object tmp_array=*,
+    bint invert=*
+)
 
 cdef unsigned int index3d_to_1d(
-    const unsigned int x,
-    const unsigned int y,
-    const unsigned int z,
-    const unsigned int width,
-    const unsigned short int bytesize
+    const Py_ssize_t x,
+    const Py_ssize_t y,
+    const Py_ssize_t z,
+    const Py_ssize_t width,
+    const unsigned char bytesize
 )nogil
 
 
-
-cdef (int, int, int) index1d_to_3d(
-    const unsigned int index,
-    const unsigned int width,
-    const unsigned short int bytesize
-)nogil
-
-cdef unsigned int vmap_buffer_c(
-    const unsigned int index,
-    const unsigned int width,
-    const unsigned int height,
-    const unsigned short int depth
-)nogil
+cdef void index1d_to_3d(
+        const unsigned int index,
+        const unsigned int width,
+        const unsigned short int bytesize,
+        int *px,
+        int *py,
+        int *pz
+) nogil
 
 
+#
+# cdef unsigned int vmap_buffer_c(
+#     const unsigned int index,
+#     const unsigned int width,
+#     const unsigned int height,
+#     const unsigned short int depth
+# )nogil
 
 
+
+cpdef np.ndarray[np.uint8_t, ndim=1] bufferize(
+    object rgb_array,
+    object buffer= *
+)
 
 # New version 1.0.11
-cpdef unsigned char [::1] bufferize(const unsigned char[:, :, :] rgb_array)
+cdef unsigned char[::1] bufferize_c(
+    const Py_ssize_t w,
+    const Py_ssize_t h,
+    const Py_ssize_t bytesize,
+    const unsigned char[:, :, ::1] rgb_array,
+    unsigned char [::1] tmp_array
+)nogil
+
 
 # New version 1.0.11
 cpdef unsigned char [:, :, :] unbufferize(
-    const unsigned char[:] c_buffer,
+    const unsigned char[::1] c_buffer,
     const Py_ssize_t width,
     const Py_ssize_t height,
-    const Py_ssize_t bit_size
+    const Py_ssize_t bytesize
 )
-# New version 1.0.11
 
 
-cpdef np.ndarray[np.uint8_t, ndim=1] bgr_buffer_transpose(
-    const Py_ssize_t width,
-    const Py_ssize_t height,
-    const unsigned char [::1] buffer,
-    transposed_buffer = *)
 
 # New version 1.0.11
-cdef void bgr_buffer_transpose_c(
+cpdef void transpose_image_buffer(
     const Py_ssize_t width,
     const Py_ssize_t height,
-    const unsigned char [::1] buffer,
-    unsigned char [::1] transposed_buffer
-        )nogil
+    unsigned short bytesize,
+    const unsigned char [::1] c_buffer,
+    unsigned char [::1] t_buffer)
+
 # New version 1.0.11
-
-
-cpdef np.ndarray[np.uint8_t, ndim=1] flip_bgra_buffer(
+cdef void transpose_image_buffer_c(
     const Py_ssize_t width,
     const Py_ssize_t height,
-    const unsigned char [::1] buffer,
-    unsigned char [::1] flipped_buffer)
+    unsigned short bytesize,
+    const unsigned char[::1] src_buffer,
+    unsigned char[::1] dst_buffer
+    ) nogil
 
-cdef void flip_bgra_buffer_c(
+
+
+
+# New version 1.0.11
+cpdef np.ndarray[np.uint8_t, ndim=1] transpose_bgra_buffer(
     const Py_ssize_t width,
     const Py_ssize_t height,
-    const unsigned char [::1] buffer,
-    unsigned char [::1] flipped_buffer)nogil
-
-cpdef unsigned char [:, :] binary_mask(unsigned char [:, :] mask_alpha_)
-
-cpdef object mask32(
-    unsigned char [:, :, :] rgb_,
-    unsigned char [:, :] alpha_,
-    unsigned char [:, :] mask_alpha_,
+    const unsigned char[::1] src_buffer,
+    unsigned char[::1] dst_buffer,
 )
 
+cdef inline void transpose_bgra_buffer_c(
+    const Py_ssize_t width,
+    const Py_ssize_t height,
+    const unsigned char[::1] src_buffer,
+    unsigned char[::1] dst_buffer
+)nogil
+
+cpdef void binary_mask(
+    unsigned char [:, :] mask_alpha
+)nogil
 
 
-cpdef object create_rgba_surface(
-    const unsigned char [:, :, :] rgb_,
-    const unsigned char [:, :] alpha_,
-    tmp_array_ = *
-)
-cdef object create_rgba_surface_c(
-    const unsigned char [:, :, :] rgb_,
-    const unsigned char [:, :] alpha_,
-    tmp_array_ = *
-)
-
-
-
-cdef object channels_to_surface_c(
-    unsigned char [:, :] red_channel,
-    unsigned char [:, :] green_channel,
-    unsigned char [:, :] blue_channel,
-    unsigned char [:, :] alpha_channel,
-    output_rgba_buffer = *
-)
-cdef object channels_to_surface_c(
-    unsigned char [:, :] red_channel,
-    unsigned char [:, :] green_channel,
-    unsigned char [:, :] blue_channel,
-    unsigned char [:, :] alpha_channel,
-    output_rgba_buffer = *
+cpdef object channels_to_surface32(
+    const unsigned char[:, :] red_channel,
+    const unsigned char[:, :] green_channel,
+    const unsigned char[:, :] blue_channel,
+    const unsigned char[:, :] alpha_channel,
+    object output_rgba_buffer=*
 )
 
-cpdef object compare_png24bit(surface1, surface2)
+cdef void channels_to_surface32_c(
+    const Py_ssize_t w,
+    const Py_ssize_t h,
+    const unsigned char[:, :] red_channel,
+    const unsigned char[:, :] green_channel,
+    const unsigned char[:, :] blue_channel,
+    const unsigned char[:, :] alpha_channel,
+    unsigned char[:, :, ::1] dst_buffer
+)nogil
 
-cpdef object compare_png32bit(surface1, surface2)
+
+cpdef object channels_to_surface24(
+    const unsigned char[:, :] red_channel,
+    const unsigned char[:, :] green_channel,
+    const unsigned char[:, :] blue_channel,
+    object output_rgb_buffer=*
+)
+
+cdef inline void channels_to_surface24_c(
+    const Py_ssize_t w,
+    const Py_ssize_t h,
+    const unsigned char[:, :] red_channel,
+    const unsigned char[:, :] green_channel,
+    const unsigned char[:, :] blue_channel,
+    unsigned char[:, :, ::1] dst_buffer
+)nogil
+
+
+
+cpdef object compare_png32bit(
+    object surface1,
+    object surface2,
+    unsigned char threshold = *
+)
 
 
 cpdef np.ndarray[np.uint8_t, ndim=3] unmapping_array(
-    const int [:, :] indexed_array,
-    tmp_array_ = *)
+    const unsigned long [:, :] mapped_array,
+    tmp_array = *,
+    bint has_alpha = *
+)
 
-cdef void unmapping_array_c(
+cdef inline void unmapping_array_c(
     const Py_ssize_t w,
     const Py_ssize_t h,
-    const int [:, :] indexed_array_,
-    unsigned char [:, :, ::1] rgb_array)nogil
+    const unsigned long [:, :] mapped_array,
+    unsigned char [:, :, ::1] unmapped_array,
+    const bint has_alpha
+)nogil
 
 
-cpdef np.ndarray[np.int32_t, ndim=2] mapping_array(
-    const unsigned char [:, :, :] rgb_array,
-    tmp_array_ = *)
+cpdef np.ndarray[np.uint32_t, ndim=2] mapping_array(
+    const unsigned char [:, :, :] unmapped_array,
+    tmp_array = *,
+    bint has_alpha = *
+)
 
-cdef void mapping_array_c(
+cdef inline void mapping_array_c(
     const Py_ssize_t w,
     const Py_ssize_t h,
-    const unsigned char [:, :, :] rgb_array,
-    int [:, ::1] indexed_array)nogil
+    const unsigned char [:, :, :] unmapped_array,
+    unsigned long [:, ::1] mapped_array,
+    const bint has_alpha
+)nogil
+
 
 
 cpdef void blend_pixel_mapped_arrays(
@@ -311,9 +332,17 @@ cdef void blend_pixel_mapped_arrays_c(
     unsigned char special_flags = *
     )nogil
 
-cpdef tuple get_rgb_channel_means(object array3d)
-cdef tuple get_rgb_channel_means_c(object array3d)
 
-cpdef im_stats_with_alpha analyze_image_channels (object image_array)
+cpdef tuple get_rgb_channel_means(
+    object array3d
+)
+
+cdef tuple get_rgb_channel_means_c(
+    object array3d
+)
+
+cpdef im_stats_with_alpha analyze_image_channels (
+    object image_array
+)
 
 

@@ -5,7 +5,9 @@ PygameShader FIRE DEMO
 from random import uniform, randint
 
 try:
-    from PygameShader.shader import custom_map, rgb_to_int, fire_effect, wave
+    from PygameShader.shader import custom_map, wave
+    from PygameShader.Fire import fire_effect
+    from PygameShader.misc import rgb_to_int
 except ImportError:
     raise ImportError("\n<PygameShader> library is missing on your system."
           "\nTry: \n   C:\\pip install PygameShader on a window command prompt.")
@@ -59,7 +61,7 @@ SCREEN.set_alpha(None)
 pygame.init()
 
 # Load the background image
-BACKGROUND = pygame.image.load("../Assets/img.png").convert()
+BACKGROUND = pygame.image.load("../Assets/img.jpg").convert()
 BACKGROUND = pygame.transform.smoothscale(BACKGROUND, (WIDTH, HEIGHT))
 
 BACKGROUND_COPY = BACKGROUND.copy()

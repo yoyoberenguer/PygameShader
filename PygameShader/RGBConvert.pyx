@@ -21,58 +21,6 @@ Copyright Yoann Berenguer
 """
 
 
-"""
-This Python library provides efficient color space conversion functions, 
-primarily implemented using Cython for performance. The functions allow
- conversions between RGB and other color models like YIQ, HSL, and HSV.
-
-Purpose of the Library:
-The main goal is to facilitate fast and efficient color space conversions, 
-which are commonly used in image processing, computer vision, and color correction.
-
-Key Functions and Their Roles:
-1. YIQ ↔ RGB Conversions
-yiq_2_rgb(y, i, q) → (r, g, b):
-Converts a pixel from YIQ (luma, in-phase, quadrature) to RGB color space.
-rgb_2_yiq(r, g, b) → (y, i, q):
-Converts a pixel from RGB to YIQ color space.
-RGB_TO_YIQ_inplace(image_surface, include_y, include_i, include_q):
-Converts an entire image from RGB to YIQ in-place, modifying the given image.
-RGB_TO_YIQ_inplace_c(w, h, rgb_array, luma, in_phase, quadrature):
-Cython-optimized, low-level function for in-place RGB-to-YIQ conversion without Python overhead.
-✅ Why YIQ?
-YIQ is mainly used in NTSC television broadcasting and for image processing 
-applications where luma (brightness) and chroma (color) separation is beneficial.
-
-2. HSL ↔ RGB Conversions
-hsl_to_rgb_pixel(h, s, l) → (r, g, b):
-Converts a pixel from HSL (Hue, Saturation, Lightness) to RGB.
-rgb_pixel_to_hsl(r, g, b) → (h, s, l):
-Converts a pixel from RGB to HSL.
-✅ Why HSL?
-HSL is useful for color adjustments, such as tint, shade, and saturation adjustments in graphics applications.
-
-3. HSV ↔ RGB Conversions
-hsv_to_rgb_pixel(h, s, v) → (r, g, b):
-Converts a pixel from HSV (Hue, Saturation, Value) to RGB.
-rgb_pixel_to_hsv(r, g, b) → (h, s, v):
-Converts a pixel from RGB to HSV.
-✅ Why HSV?
-HSV is widely used in color selection tools and image segmentation because it 
-separates chromatic content from brightness.
-
-Optimization Features:
-Cython-based (cdef, cpdef, nogil): Improves performance by compiling critical functions into C for speed.
-In-place operations (RGB_TO_YIQ_inplace): Reduces memory overhead by modifying arrays directly.
-No GIL (nogil): Enables multi-threading in Cython for parallel execution.
-Use Cases:
-Image processing: Converting images to different color spaces for filtering, thresholding, and analysis.
-Computer vision: Color-based object detection (e.g., using HSV).
-Graphics applications: Adjusting colors, creating effects, and improving contrast.
-Broadcasting & Video Processing: Converting between RGB and YIQ for NTSC signals
-
-"""
-
 import warnings
 
 import pygame
@@ -85,10 +33,13 @@ import os
 os.environ['PYGAME_HIDE_SUPPORT_PROMPT'] = "hide"
 
 from libc.math cimport roundf as round_c
+from libc.stdio cimport fprintf, stderr
+from libc.stdlib cimport exit, EXIT_FAILURE
 
 try:
     cimport cython
     from cython.parallel cimport prange, parallel
+
 
 except ImportError:
     raise ImportError("\n<cython> library is missing on your system."
@@ -105,6 +56,7 @@ DEF SCHEDULE = 'static'
 
 DEF ONE_255      = 1.0/255.0
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -113,10 +65,12 @@ DEF ONE_255      = 1.0/255.0
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
 cpdef (float, float, float) rgb_2_yiq(
-        const unsigned char r,
-        const unsigned char g,
-        const unsigned char b):
+    const unsigned char r,
+    const unsigned char g,
+    const unsigned char b
+)noexcept nogil:
     """
     Convert RGB color values into the YIQ color model.
 
@@ -150,12 +104,17 @@ cpdef (float, float, float) rgb_2_yiq(
     # Convert RGB values from integer [0, 255] to floating-point [0, 1]
     # using ONE_255 = 1.0 / 255.0 for normalization
     cdef yiq yiq_
-    yiq_ = rgb_to_yiq(r * <float> ONE_255, g * <float> ONE_255, b * <float> ONE_255)
+    yiq_ = rgb_to_yiq(
+        r * <float> ONE_255,
+        g * <float> ONE_255,
+        b * <float> ONE_255
+    )
 
     # Return the YIQ components as a tuple
     return yiq_.y, yiq_.i, yiq_.q
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -164,11 +123,12 @@ cpdef (float, float, float) rgb_2_yiq(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
 cpdef (unsigned char, unsigned char, unsigned char) yiq_2_rgb(
-        const float y,
-        const float i,
-        const float q
-):
+    const float y,
+    const float i,
+    const float q
+)noexcept nogil:
     """
     Convert YIQ color model values into equivalent RGB values.
 
@@ -211,6 +171,7 @@ cpdef (unsigned char, unsigned char, unsigned char) yiq_2_rgb(
 
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -219,12 +180,13 @@ cpdef (unsigned char, unsigned char, unsigned char) yiq_2_rgb(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
 cpdef void RGB_TO_YIQ_inplace(
-        object image_surface,  # The image surface containing the RGB data (pygame.Surface)
-        bint include_y = True,  # Flag to include the Y (luma) component in the conversion
-        bint include_i = False,  # Flag to include the I (orange-blue contrast) component
-        bint include_q = False   # Flag to include the Q (purple-green contrast) component
-):
+    object image_surface,  # The image surface containing the RGB data (pygame.Surface)
+    bint include_y = True,  # Flag to include the Y (luma) component in the conversion
+    bint include_i = False,  # Flag to include the I (orange-blue contrast) component
+    bint include_q = False   # Flag to include the Q (purple-green contrast) component
+) except *:
     """
     Converts a 24-bit or 32-bit RGB image into the YIQ color model in-place.
 
@@ -257,10 +219,6 @@ cpdef void RGB_TO_YIQ_inplace(
     if not isinstance(image_surface, pygame.Surface):
         raise TypeError("The provided image_surface must be a valid pygame.Surface object.")
 
-    # Check that the flags are boolean values
-    if not isinstance(include_y, bool) or not isinstance(include_i, bool) or not isinstance(include_q, bool):
-        raise ValueError("Flags 'include_y', 'include_i', and 'include_q' must be boolean values.")
-
     # Check if the image surface has the correct pixel format (24 or 32-bit)
     if image_surface.get_size() == (0, 0):
         raise ValueError("The provided image_surface has an invalid size (0x0). Ensure the image is loaded correctly.")
@@ -283,6 +241,7 @@ cpdef void RGB_TO_YIQ_inplace(
 
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -291,6 +250,7 @@ cpdef void RGB_TO_YIQ_inplace(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
 cdef inline void RGB_TO_YIQ_inplace_c(
     const Py_ssize_t w,  # The width of the image (in pixels)
     const Py_ssize_t h,  # The height of the image (in pixels)
@@ -298,7 +258,7 @@ cdef inline void RGB_TO_YIQ_inplace_c(
     bint luma = True,  # Flag indicating whether to include the Y (luma) component in the conversion
     bint in_phase = False,  # Flag indicating whether to include the I (orange-blue contrast) component
     bint quadrature = False   # Flag indicating whether to include the Q (purple-green contrast) component
-) nogil:
+) noexcept nogil:
     """
     Converts a 24-bit or 32-bit RGB image into the YIQ color model in-place.
 
@@ -345,34 +305,35 @@ cdef inline void RGB_TO_YIQ_inplace_c(
         unsigned char *g  # Pointer to the green component of the current pixel
         unsigned char *b  # Pointer to the blue component of the current pixel
 
-    with nogil:  # Ensure the operation runs in parallel without holding the Python Global Interpreter Lock (GIL)
-        # Iterate over the height of the image using parallel processing (prange)
-        for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
-            # Iterate over the width of the image
-            for i in range(w):
-                # Get pointers to the RGB components of the current pixel
-                r = &rgb_array[i, j, 0]
-                g = &rgb_array[i, j, 1]
-                b = &rgb_array[i, j, 2]
+   
+    # Iterate over the height of the image using parallel processing (prange)
+    for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
+        # Iterate over the width of the image
+        for i in range(w):
+            # Get pointers to the RGB components of the current pixel
+            r = &rgb_array[i, j, 0]
+            g = &rgb_array[i, j, 1]
+            b = &rgb_array[i, j, 2]
 
-                # Convert the current RGB values to YIQ
-                # Scale each RGB component to the range [0, 1] by multiplying with ONE_255
-                yiq_ = rgb_to_yiq(r[0] * <float>ONE_255, g[0] * <float>ONE_255, b[0] * <float>ONE_255)
+            # Convert the current RGB values to YIQ
+            # Scale each RGB component to the range [0, 1] by multiplying with ONE_255
+            yiq_ = rgb_to_yiq(r[0] * <float>ONE_255, g[0] * <float>ONE_255, b[0] * <float>ONE_255)
 
-                # Convert YIQ back to RGB, conditionally including each component based on the flags
-                rgb_ = yiq_to_rgb(
-                    yiq_.y if luma else <float>0.0,  # Include Y if luma is True, otherwise set to 0
-                    yiq_.i if in_phase else <float>0.0,  # Include I if in_phase is True, otherwise set to 0
-                    yiq_.q if quadrature else <float>0.0   # Include Q if quadrature is True, otherwise set to 0
-                )
+            # Convert YIQ back to RGB, conditionally including each component based on the flags
+            rgb_ = yiq_to_rgb(
+                yiq_.y if luma else <float>0.0,  # Include Y if luma is True, otherwise set to 0
+                yiq_.i if in_phase else <float>0.0,  # Include I if in_phase is True, otherwise set to 0
+                yiq_.q if quadrature else <float>0.0   # Include Q if quadrature is True, otherwise set to 0
+            )
 
-                # Store the converted RGB values back into the array, scaling the result to [0, 255]
-                r[0] = <unsigned char>(rgb_.r * <float>255.0)
-                g[0] = <unsigned char>(rgb_.g * <float>255.0)
-                b[0] = <unsigned char>(rgb_.b * <float>255.0)
+            # Store the converted RGB values back into the array, scaling the result to [0, 255]
+            r[0] = <unsigned char>(rgb_.r * <float>255.0)
+            g[0] = <unsigned char>(rgb_.g * <float>255.0)
+            b[0] = <unsigned char>(rgb_.b * <float>255.0)
 
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -381,11 +342,12 @@ cdef inline void RGB_TO_YIQ_inplace_c(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
 cpdef inline (float, float, float) rgb_pixel_to_hsl(
-        const unsigned char r,  # The red component of the pixel (uint8)
-        const unsigned char g,  # The green component of the pixel (uint8)
-        const unsigned char b  # The blue component of the pixel (uint8)
-) nogil:
+    const unsigned char r,  # The red component of the pixel (uint8)
+    const unsigned char g,  # The green component of the pixel (uint8)
+    const unsigned char b  # The blue component of the pixel (uint8)
+) noexcept nogil:
     """
     Converts RGB color components (uint8) to the HSL color model (float tuple).
 
@@ -437,6 +399,7 @@ cpdef inline (float, float, float) rgb_pixel_to_hsl(
 
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -445,11 +408,12 @@ cpdef inline (float, float, float) rgb_pixel_to_hsl(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
 cpdef inline (unsigned char, unsigned char, unsigned char) hsl_to_rgb_pixel(
         const float h,  # Normalized hue value (h/360.0)
         const float s,  # Normalized saturation value (s/100.0)
         const float l  # Normalized lightness value (l/100.0)
-) nogil:
+) noexcept nogil:
     """
     Converts HSL (Hue, Saturation, Lightness) values to RGB pixel components.
 
@@ -488,13 +452,32 @@ cpdef inline (unsigned char, unsigned char, unsigned char) hsl_to_rgb_pixel(
         
     """
 
-    # Input validation checks
-    if not (0.0 <= h <= 1.0):
-        raise ValueError(f"Hue value {h} is out of range. It should be in [0.0, 1.0].")
-    if not (0.0 <= s <= 1.0):
-        raise ValueError(f"Saturation value {s} is out of range. It should be in [0.0, 1.0].")
-    if not (0.0 <= l <= 1.0):
-        raise ValueError(f"Lightness value {l} is out of range. It should be in [0.0, 1.0].")
+    # Input validation checks.
+    if h < 0.0 or h > 1.0:
+        fprintf(stderr, b"Hue must be in the range [0.0, 1.0].\n")
+        exit(EXIT_FAILURE)
+        # raise ValueError(
+        #     f"Hue value {h} is out of range. "
+        #     "It should be in [0.0, 1.0]."
+        # )
+
+    if s < 0.0 or s > 1.0:
+        fprintf(stderr, b"Saturation value must be in the range [0.0, 1.0].\n")
+        exit(EXIT_FAILURE)
+
+        # raise ValueError(
+        #    f"Saturation value {s} is out of range. "
+        #    "It should be in [0.0, 1.0]."
+        # )
+
+    if l < 0.0 or l > 1.0:
+        fprintf(stderr, b"Lightness value must be in the range [0.0, 1.0].\n")
+        exit(EXIT_FAILURE)
+        
+        #raise ValueError(
+        #    f"Lightness value {l} is out of range. "
+        #    "It should be in [0.0, 1.0]."
+        #)
 
     cdef:
         rgb rgb_  # Structure to hold the RGB components after conversion
@@ -515,6 +498,8 @@ cpdef inline (unsigned char, unsigned char, unsigned char) hsl_to_rgb_pixel(
            <unsigned char> round_c(rgb_.b)
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -523,11 +508,12 @@ cpdef inline (unsigned char, unsigned char, unsigned char) hsl_to_rgb_pixel(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
 cpdef inline (float, float, float) rgb_pixel_to_hsv(
-        const unsigned char r,  # Red component of the pixel (uint8)
-        const unsigned char g,  # Green component of the pixel (uint8)
-        const unsigned char b  # Blue component of the pixel (uint8)
-) nogil:
+    const unsigned char r,  # Red component of the pixel (uint8)
+    const unsigned char g,  # Green component of the pixel (uint8)
+    const unsigned char b  # Blue component of the pixel (uint8)
+) noexcept nogil:
 
     """
     Converts RGB pixel color components to the equivalent HSV model.
@@ -579,6 +565,7 @@ cpdef inline (float, float, float) rgb_pixel_to_hsv(
 
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -587,11 +574,12 @@ cpdef inline (float, float, float) rgb_pixel_to_hsv(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
 cpdef inline (unsigned char, unsigned char, unsigned char) hsv_to_rgb_pixel(
-        const float h,  # Normalized Hue (h/360.0)
-        const float s,  # Normalized Saturation (s/100.0)
-        const float v  # Normalized Value (v/100.0)
-) nogil:
+    const float h,  # Normalized Hue (h/360.0)
+    const float s,  # Normalized Saturation (s/100.0)
+    const float v  # Normalized Value (v/100.0)
+) noexcept nogil:
     """
     Converts HSV (Hue, Saturation, Value) values to RGB pixel components (uint8).
 
@@ -626,13 +614,31 @@ cpdef inline (unsigned char, unsigned char, unsigned char) hsv_to_rgb_pixel(
         If any of the input values (h, s, or v) are outside the valid normalized range [0.0, 1.0].
     """
 
-    # Input validation checks
-    if not (0.0 <= h <= 1.0):
-        raise ValueError(f"Hue value {h} is out of range. It should be in [0.0, 1.0].")
-    if not (0.0 <= s <= 1.0):
-        raise ValueError(f"Saturation value {s} is out of range. It should be in [0.0, 1.0].")
-    if not (0.0 <= v <= 1.0):
-        raise ValueError(f"Value {v} is out of range. It should be in [0.0, 1.0].")
+    # Input validation checks.
+    if h < 0.0 or h > 1.0:
+        fprintf(stderr, b"Hue must be in the range [0.0, 1.0].\n")
+        exit(EXIT_FAILURE)
+
+        # raise ValueError(
+        #     f"Hue value {h} is out of range. "
+        #     "It should be in [0.0, 1.0]."
+        # )
+
+    if s < 0.0 or s > 1.0:
+        fprintf(stderr, b"Saturation value must be in the range [0.0, 1.0].\n")
+        exit(EXIT_FAILURE)
+        # raise ValueError(
+        #     f"Saturation value {s} is out of range. "
+        #     "It should be in [0.0, 1.0]."
+        # )
+
+    if v < 0.0 or v > 1.0:
+        fprintf(stderr, b"Value must be in the range [0.0, 1.0].\n")
+        exit(EXIT_FAILURE)
+        # raise ValueError(
+        #     f"Value {v} is out of range. "
+        #     "It should be in [0.0, 1.0]."
+        # )
 
     cdef:
         rgb rgb_

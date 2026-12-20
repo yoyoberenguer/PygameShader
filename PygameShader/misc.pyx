@@ -20,98 +20,6 @@
 Copyright Yoann Berenguer
 """
 
-"""
-# Python Library Summary
-
-The provided code appears to be part of a Python module for image manipulation and processing, 
-specifically with an emphasis on **gradient generation**, **image channel manipulation**, 
-**color space calculations**, and **sorting algorithms**. Let's break down the key functionality
- and purpose of the different functions and methods in the module:
-
-## 1. **Gradient Generation Functions**
-These functions create various types of gradients, which are often used in graphical applications 
-for creating smooth transitions between colors.
-
-- **`create_line_gradient_rgb`**: Generates a linear gradient of RGB values between two specified
-     colors (`start_rgb` and `end_rgb`).
-- **`create_line_gradient_rgba`**: Similar to the above, but for RGBA colors (adds an alpha channel for transparency).
-- **`horizontal_rgb_gradient`**: Creates a horizontal gradient in RGB color space.
-- **`horizontal_rgba_gradient`**: Creates a horizontal gradient in RGBA color space.
-- **`create_radial_gradient`**: Creates a radial gradient that radiates outward from a point, 
-    with customizable start and end colors and offsets. A precomputed gradient can be provided to optimize performance.
-- **`create_radial_gradient_alpha`**: Similar to `create_radial_gradient`, but specifically for handling RGBA with transparency.
-- **`create_quarter_radial_gradient`** and **`create_quarter_radial_gradient_alpha`**: 
-These create gradients for a quarter of a circle (sector-based gradients), useful for specialized visual effects.
-
-## 2. **Color Space and Color Matching Functions**
-These functions are used to work with different color spaces (HSV, HSL, RGB) and find closest color
- matches, which is useful for color-based image processing or palette generation.
-
-- **`color_dist_hsv`**: Calculates the distance between two colors in the HSV color space.
-- **`color_dist_hsl`**: Calculates the distance between two colors in the HSL color space.
-- **`closest_hsv_color`** and **`closest_hsl_color`**: Find the closest color in a given palette 
-    to a target color, using the HSV or HSL color space respectively.
-- **`close_color`**: Finds a color in a palette that is close to a given color (presumably using RGB space).
-- **`use_palette`**: Similar to `close_color`, but it likely selects colors from a palette based 
-    on a defined selection criterion.
-
-## 3. **Image Manipulation Functions**
-These functions focus on manipulating images or buffers, particularly for scrolling, blending, 
-and combining channels.
-
-- **`swap_image_channels`**: Swaps color channels (such as RGB) in an image surface, useful when 
-    working with different color formats or performing transformations.
-- **`scroll_surface_24bit`**, **`scroll24_inplace`**, **`scroll_rgb_array_inplace`**, 
-    **`scroll_alpha_inplace`**: These functions allow for scrolling of an image or image channels in 
-    the x and y directions, which can be used for animations or visual effects. The `c` versions are 
-    likely optimized implementations written in C for performance.
-- **`combine_rgba_buffers`**: Combines a BGR image buffer and an alpha channel into a single RGBA image buffer.
-     This is useful for working with images that have separate color and alpha channels.
-- **`normalize_2d_array`**: Normalizes a 2D array, possibly for color or pixel intensity normalization.
-
-## 4. **Utility Functions**
-These functions perform a variety of utility tasks, including sorting and random number generation.
-
-- **`rgb_to_int`** and **`int_to_rgb`**: Convert between RGB values and their integer representation
-     (often used for packing/unpacking colors).
-- **`_randf`**, **`_randi`**: Generate random float and integer values within a specified range, 
-    likely for random color or pixel generation.
-- **`bubble_sort`**, **`insertion_sort`**, **`quick_sort`**, **`heap_sort`**: These are different 
-    sorting algorithms implemented for sorting arrays of pixel or image data. `heap_sort` and `quick_sort`
-     are especially useful for sorting large datasets or pixel values efficiently.
-- **`partition_cython`**, **`_quick_sort`**, **`heapify`**: These are helper functions for sorting 
-    algorithms like Quick Sort and Heap Sort, optimized for performance in Cython.
-
-## 5. **Image Format and Type Checking**
-These functions help determine the type of image data or buffers.
-
-- **`get_image_format`**: Likely checks the format of an image (whether it is in RGBA, RGB, etc.).
-- **`is_type_memoryview`**, **`is_uint8`**, **`is_float64`**, **`is_int32`**: These functions check 
-the type and datatype of a given image array or buffer, useful for validating input and ensuring the correct data format.
-
-## Overall Purpose of the Library:
-The library is designed for **image processing and graphical operations**, with a strong emphasis 
-on **gradient creation**, **image channel manipulation**, **color transformations**, **sorting algorithms**,
- and **optimization**. It provides functions to create smooth color transitions (gradients), 
- manipulate pixel data, check image formats, and optimize computationally expensive operations using 
- algorithms like QuickSort and HeapSort, as well as providing support for custom gradient creation 
- (both radial and linear). The functions are highly optimized with `cpdef` and `cdef` to allow seamless
-  integration between Python and C for performance-critical tasks.
-
-## Use Cases:
-- **Image Processing**: Manipulating and transforming images, handling RGBA/BGR channels, 
-    scrolling image pixels, and applying color transformations.
-- **Graphics Rendering**: Generating gradients (linear, radial, quarter radial) for background effects 
-    or visual transitions.
-- **Color Matching**: Finding the closest matching colors in a given color palette based on various 
-    color spaces (HSV, HSL).
-- **Performance Optimization**: Utilizing sorting and color manipulation algorithms to efficiently
-    process large images or datasets, with performance improvements using Cython (`cpdef`/`cdef`).
-
-This library would be useful in applications like **image editors**, **graphic design tools**, 
-**data visualization**, or **real-time graphical applications**.
-
-"""
 
 try:
     cimport cython
@@ -146,7 +54,7 @@ try:
     from pygame import Rect, BLEND_RGB_ADD, HWACCEL
     from pygame import Surface, SRCALPHA, mask, RLEACCEL
     from pygame.transform import rotate, scale, smoothscale
-    from pygame.surfarray import array3d, pixels3d, array_alpha, pixels_alpha, \
+    from pygame.surfarray import array2d, pixels2d, array3d, pixels3d, array_alpha, pixels_alpha, \
         make_surface
     from pygame.image import frombuffer
 
@@ -166,15 +74,15 @@ except ImportError:
           "\nTry: \n   C:\\pip install numpy on a window command prompt.")
 
 from PygameShader.shader cimport hsv, rgb, struct_rgb_to_hsv
-from libc.math cimport roundf as round_c
-from libc.math cimport floorf  as floor_c, sqrtf as sqrt
-from libc.math cimport fabsf as abs_c
+from PygameShader.PygameTools cimport is_contiguous_c
+from libc.math cimport roundf as round_c, floorf  as floor_c, sqrtf as sqrt, fabsf as abs_c
 from libc.stdlib cimport malloc, free
 from libc.stdio cimport printf
-from libc.string cimport memcpy
-
+from libc.string cimport memcpy, memset
+from libc.stdint cimport uint32_t, uint8_t
 
 cimport numpy as np
+np.import_array()
 
 DEF SCHEDULE = 'static'
 from PygameShader.config import OPENMP, THREAD_NUMBER, __VERSION__
@@ -185,29 +93,13 @@ if OPENMP:
      THREADS = THREAD_NUMBER
 
 
-# todo tidy up unused DEF
-DEF HALF         = 1.0/2.0
-DEF ONE_THIRD    = 1.0/3.0
-DEF ONE_FOURTH   = 1.0/4.0
-DEF ONE_FIFTH    = 1.0/5.0
-DEF ONE_SIXTH    = 1.0/6.0
-DEF ONE_SEVENTH  = 1.0/7.0
-DEF ONE_HEIGHT   = 1.0/8.0
-DEF ONE_NINTH    = 1.0/9.0
-DEF ONE_TENTH    = 1.0/10.0
-DEF ONE_ELEVENTH = 1.0/11.0
-DEF ONE_TWELVE   = 1.0/12.0
-DEF ONE_32       = 1.0/32.0
-DEF ONE_64       = 1.0/64.0
-DEF ONE_128      = 1.0/128.0
 DEF ONE_255      = 1.0/255.0
-DEF ONE_360      = 1.0/360.0
-DEF TWO_THIRD    = 2.0/3.0
-DEF ONE_1024     = 1.0/1024
 
 
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -216,108 +108,258 @@ DEF ONE_1024     = 1.0/1024
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef swap_image_channels(image_surface, channel_order):
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef inline object swap_channels_rgba(image_surface, channel_order):
     """
-    Swap or nullify the channels of an image based on the specified channel order string.
+    Reorder the RGB channels of a 32-bit Pygame surface and return a NumPy array.
 
-    This function allows you to swap the color channels (RGB) of an image represented as a 
-    pygame.Surface. You can specify the new channel order using a string where each 
-    letter represents a color channel (R, G, B) or '0' to nullify a channel (remove it).
+    This function performs fast per-pixel channel remapping using Cython memory
+    views and parallel loops (nogil). It operates on a flat (1D) buffer for speed.
 
-    The channel order string should contain exactly 3 characters, representing the desired order of the 
-    channels. For example:
-    - 'RGB' will keep the original channel order.
-    - 'R0B' will swap the red and blue channels while removing the green channel.
-    - 'BGR' will swap the channels to blue, green, red order.
+    Notes
+    -----
+    - Only 32-bit surfaces with per-pixel alpha (SRCALPHA) are supported.
+    - Assumes little-endian pixel format: 0xAABBGGRR.
+    - Output includes the alpha channel (RGBA), even though only RGB is remapped.
+    - Designed for high-performance swapping; non-contiguous surfaces or 24-bit
+      surfaces are rejected.
 
-    :param image_surface: pygame.Surface
-        The image (pygame Surface) whose channels are to be swapped.
+    Parameters
+    ----------
+    image_surface : pygame.Surface
+        Input surface. Must support:
+        - get_size()
+        - get_bitsize()
+        - get_buffer()
+        Must be 32 bits per pixel and have SRCALPHA flag.
 
-    :param channel_order: str
-        A string representing the desired channel order. It must contain exactly 3 characters,
-        where 'R', 'G', and 'B' represent the respective color channels, and '0' nullifies a channel.
-        Example values: 'RGB', 'RBG', 'GRB', 'BGR', 'BRG', 'R0B', etc.
+    channel_order : str of length 3
+        Defines how RGB channels are mapped to output.
+        Each character must be one of:
+        - 'R', 'G', 'B' → copy that channel
+        - '0' → set channel to 0
 
-    :return: pygame.Surface
-        A new 24-bit pygame surface with the swapped channels.
+        Examples:
+        - 'RGB' → no change
+        - 'BGR' → swap red and blue
+        - 'RG0' → zero out blue channel
 
-    :raises ValueError:
-        If the channel order string is not valid or if the surface format is incompatible.
+    Returns
+    -------
+    numpy.ndarray
+        Array of shape (height, width, 4) with dtype uint8 (RGBA).
+
+    Raises
+    ------
+    TypeError
+        If the surface is not 32-bit or not contiguous or missing SRCALPHA.
+    ValueError
+        If channel_order is invalid.
     """
 
-    # Assert that the input is a valid pygame.Surface object
-    assert PyObject_IsInstance(image_surface, Surface), \
+    # Ensure the input is a Pygame surface
+    assert isinstance(image_surface, Surface)
+
+    # Ensure the surface has per-pixel alpha and 32-bit format
+    if image_surface.get_bitsize() != 32 or not (image_surface.get_flags() & pygame.SRCALPHA):
+        raise TypeError(
+            "Surface must be 32-bit with per-pixel alpha (SRCALPHA)"
+        )
+
+    # Ensure the surface memory is contiguous
+    if not is_contiguous_c(image_surface):
+        raise TypeError(
+            "Surface buffer is not contiguous; cannot create 1D memory view"
+        )
+
+    # Validate channel_order length
+    if len(channel_order) != 3:
+        raise ValueError("Channel order must have exactly 3 characters")
+
+    cdef int map_r, map_g, map_b
+    cdef Py_ssize_t i
+
+    # Map each output channel to an input channel index or -1 for zero
+    for i, c in enumerate(channel_order):
+        if c == 'R':
+            if i == 0: map_r = 0
+            elif i == 1: map_g = 0
+            else: map_b = 0
+        elif c == 'G':
+            if i == 0: map_r = 1
+            elif i == 1: map_g = 1
+            else: map_b = 1
+        elif c == 'B':
+            if i == 0: map_r = 2
+            elif i == 1: map_g = 2
+            else: map_b = 2
+        elif c == '0':
+            if i == 0: map_r = -1
+            elif i == 1: map_g = -1
+            else: map_b = -1
+        else:
+            raise ValueError(f"Invalid channel order: {channel_order}")
+
+    # Get surface properties
+    cdef Py_ssize_t width, height
+    cdef Py_ssize_t byte_size = image_surface.get_bytesize()  # bytes per pixel
+    width, height = image_surface.get_size()
+
+    # Load surface buffer
+    if image_surface.get_bitsize() != 32:
+        raise TypeError("Only 32-bit surfaces are supported")
+
+    raw_data = image_surface.get_buffer()
+    buf = numpy.frombuffer(raw_data, dtype=numpy.uint32)  # 1D view of pixels
+
+    cdef Py_ssize_t pixels = buf.size  # total number of pixels
+
+    # Prepare memory views for fast C-level access
+    cdef:
+        unsigned int[::1] src = buf
+        unsigned char[::1] dst = empty(pixels * byte_size, dtype=uint8, order='C')
+        unsigned int px
+        unsigned char r, g, b, a
+        unsigned char *p1
+
+    # Swap channels in parallel without GIL
+    with nogil:
+        for i in prange(pixels, schedule=SCHEDULE, num_threads=THREADS):
+            px = src[i]
+
+            # Extract channels assuming little-endian 0xAABBGGRR
+            r = px & 0xFF
+            g = (px >> 8) & 0xFF
+            b = (px >> 16) & 0xFF
+            a = (px >> 24) & 0xFF
+
+            p1 = &dst[ i * byte_size]
+
+            memset(p1 + 3 , a, 1)
+            memset(p1, 0 if map_r == -1 else\
+                (r if map_r == 0 else (g if map_r == 1 else b)), 1)
+            memset(p1 + 1, 0 if map_g == -1 else\
+                (r if map_g == 0 else (g if map_g == 1 else b)), 1)
+            memset(p1 + 2, 0 if map_b == -1 else\
+                (r if map_b == 0 else (g if map_b == 1 else b)), 1)
+
+    # Return as contiguous NumPy array of shape (height, width, 4)
+    return frombuffer(dst, (width, height), 'RGBA')
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef inline object swap_channels_rgb(image_surface, channel_order):
+    """
+    Swap or nullify the RGB channels of a pygame.Surface based on a specified channel order.
+
+    This function allows you to reorder the color channels (RGB) of a pygame.Surface.
+    You can also nullify a channel by specifying '0' in the channel order string.
+
+    Examples of channel_order:
+        - 'RGB' → keeps the original order
+        - 'R0B' → red and blue retained, green nullified
+        - 'BGR' → swap channels to blue, green, red
+
+    Parameters
+    ----------
+    image_surface : pygame.Surface
+        The input surface whose channels will be swapped.
+    channel_order : str
+        A string of exactly 3 characters: 'R', 'G', 'B', or '0'.
+        Each character defines which source channel maps to that position
+        in the output (or zero if '0').
+
+    Returns
+    -------
+    pygame.Surface
+        A new 24-bit surface with the swapped channels.
+
+    Raises
+    ------
+    ValueError
+        If channel_order is invalid or surface pixel data cannot be accessed.
+    """
+
+    # Ensure the input is a valid pygame.Surface object
+    assert isinstance(image_surface, Surface), \
         f"Expecting Surface for argument image_surface got {type(image_surface)}"
 
-    # Validate that channel order string is exactly 3 characters long
+    # Validate that channel order string has exactly 3 characters
     if len(channel_order) != 3:
-        raise ValueError("Channel order string must have exactly 3 characters. "
-                         "Choose from: 'RGB', 'RBG', 'GRB', 'GBR', 'BRG', 'BGR', etc.")
+        raise ValueError(
+            "Channel order string must have exactly 3 characters. "
+            "Choose from: 'RGB', 'RBG', 'GRB', 'GBR', 'BRG', 'BGR', etc."
+        )
 
-    # Validate that all characters in the channel order string are valid ('R', 'G', 'B', '0')
+    # Ensure each character in the string is a valid channel or '0'
     for c in channel_order:
         if c not in ('R', 'G', 'B', '0'):
-            raise ValueError(f"Invalid channel order string: '{channel_order}'. "
-                "Channel order string must be composed of 'R', 'G', 'B' and '0' (e.g., 'RGB', 'R0B').")
+            raise ValueError(
+                f"Invalid channel order string: '{channel_order}'. "
+                "Must be composed of 'R', 'G', 'B' or '0' (e.g., 'RGB', 'R0B')."
+            )
 
-    # Extract the channel order from the string
+    # Extract the channel order into separate variables for readability
     red_channel, green_channel, blue_channel = list(channel_order)
-    channel_index_map = {'R': 0, 'G': 1, 'B': 2, '0': -1}
+    channel_index_map = {'R': 0, 'G': 1, 'B': 2, '0': -1}  # mapping to array indices
 
-    # Get the width and height of the surface
+    # Get surface dimensions
     cdef Py_ssize_t width, height
     width, height = image_surface.get_size()
 
-    # Attempt to get the pixel data from the surface
+    # Attempt to retrieve a 3-channel view of the surface
     try:
-        rgb_view = image_surface.get_view('3')  # Try accessing the surface pixel data as a view
+        rgb_view = image_surface.get_view('3')  # view of pixels as RGB
 
     except (pygame.error, ValueError) as e:
-        # More specific error handling for incompatible pixel formats
+        # Raise an error if pixel data cannot be accessed
         raise ValueError(f"Unable to retrieve pixel data from the surface: {e}")
 
-    # Create a new array to store the channel-swapped image
+    # Create Cython memory views for source and destination arrays
     cdef:
-        unsigned char [:, :, :] rgb_array = rgb_view
-        unsigned char [:, :, ::1] swapped_pixel_array = empty((height, width, 3), dtype=uint8)
-        int i = 0, j = 0
+        unsigned char[:, :, :] rgb_array = rgb_view  # source RGB pixels
+        unsigned char[:, :, ::1] swapped_pixel_array = empty((height, width, 3), order='C', dtype=uint8)  # output
+        int i, j
         short int red_index, green_index, blue_index
+        unsigned char *p1
 
-    # Get the respective channel indices for red, green, blue
+    # Map channel characters to their corresponding array indices
     red_index = channel_index_map[red_channel]
     green_index = channel_index_map[green_channel]
     blue_index = channel_index_map[blue_channel]
 
-    # Perform the channel swapping operation in parallel using nogil for better performance
+    # Perform the channel swapping operation
+    # Use nogil and prange for parallelization across rows
     with nogil:
         for j in prange(height, schedule=SCHEDULE, num_threads=THREADS):
             for i in range(width):
-                # Set the red channel (or null if '0')
-                if red_index == -1:
-                    swapped_pixel_array[j, i, 0] = 0
-                else:
-                    swapped_pixel_array[j, i, 0] = rgb_array[i, j, red_index]
+                p1 = &swapped_pixel_array[j, i, 0]  # pointer to destination pixel
 
-                # Set the green channel (or null if '0')
-                if green_index == -1:
-                    swapped_pixel_array[j, i, 1] = 0
-                else:
-                    swapped_pixel_array[j, i, 1] = rgb_array[i, j, green_index]
+                # Set each channel according to the mapping or zero if -1
+                p1[0] = 0 if red_index == -1 else rgb_array[i, j, red_index]    # Red
+                p1[1] = 0 if green_index == -1 else rgb_array[i, j, green_index]  # Green
+                p1[2] = 0 if blue_index == -1 else rgb_array[i, j, blue_index]   # Blue
 
-                # Set the blue channel (or null if '0')
-                if blue_index == -1:
-                    swapped_pixel_array[j, i, 2] = 0
-                else:
-                    swapped_pixel_array[j, i, 2] = rgb_array[i, j, blue_index]
-
-    # Convert the new array back to a pygame.Surface and return it
+    # Convert the swapped array back to a pygame.Surface
     return frombuffer(swapped_pixel_array, (width, height), 'RGB')
 
 
 
 
-
-
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -326,176 +368,106 @@ cpdef swap_image_channels(image_surface, channel_order):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef np.ndarray[np.uint8_t, ndim=2] create_line_gradient_rgb(
-        int num_pixels,
-        tuple start_rgb = (255, 0, 0),
-        tuple end_rgb   = (0, 255, 0)
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef inline np.ndarray[np.uint8_t, ndim=1] create_line_gradient_rgb(
+    const int length,
+    tuple color_start = (255, 0, 0),
+    tuple color_end   = (0, 255, 0)
 ):
     """
-    Generate a 2D horizontal gradient of RGB colors from a start color to an end color.
+    Create a 1D RGB linear gradient between two colors.
 
-    This function creates an array of RGB values representing a smooth horizontal gradient 
-    transitioning from the specified `start_rgb` to the `end_rgb`. The gradient will 
-    consist of `num_pixels` number of pixels, with the color gradually changing from the start color 
-    to the end color across the 1D array.
-
-    :param num_pixels : int; The number of pixels in the gradient (must be > 0).
-                        Determines the length of the gradient in the horizontal direction.
-
-    :param start_rgb  : tuple; A tuple representing the RGB values of the starting color 
-                        (default is red: (255, 0, 0)).
-
-    :param end_rgb    : tuple; A tuple representing the RGB values of the ending color 
-                        (default is green: (0, 255, 0)).
-
-    :return           : numpy.ndarray; A 2D numpy array of shape (num_pixels, 3), where each row 
-                        represents an RGB color. The array contains the pixel values of the gradient, 
-                        with the color transitioning from the `start_rgb` to the `end_rgb`.
-
-    :raises ValueError: 
-        If the `num_pixels` is less than or equal to 0.
-        If `start_rgb` or `end_rgb` are not valid RGB tuples of length 3, or if any of the 
-        color values are out of the valid RGB range [0, 255].
-        If `num_pixels` is not a positive integer.
-
-    :raises TypeError:
-        If `start_rgb` or `end_rgb` are not tuples, or if they contain non-integer values.
-
-    Example:
-        gradient = create_line_gradient_between_colors(256, start_rgb=(255, 0, 0), end_rgb=(0, 0, 255))
-        # Generates a horizontal gradient from red to blue with 256 pixels.
-    """
-
-    # Check if the num_pixels is a positive integer
-    if num_pixels <= 0:
-        raise ValueError("Argument num_pixels must be a positive integer greater than 0")
-
-    # Validate the start_rgb and end_rgb tuples
-    if not isinstance(start_rgb, tuple) and len(start_rgb) != 3:
-        raise ValueError(f"start_rgb must be a tuple of 3, got {start_rgb}")
-
-    for c in start_rgb:
-        if not(0 <= c <= 255):
-            raise ValueError(f"start_rgb must be in range [0, 255], got {start_rgb}")
-
-    if not isinstance(end_rgb, tuple) and len(end_rgb) != 3:
-        raise ValueError(f"end_rgb must be a tuple of 3, got {end_rgb}")
-    for c in end_rgb:
-        if not (0 <= c <= 255):
-            raise ValueError(f"end_rgb must be in range [0, 255], got {end_rgb}")
-
-
-    cdef:
-        float [:] diff_ =  \
-            numpy.array(end_rgb, dtype=float32) - \
-            numpy.array(start_rgb, dtype=float32)
-        float [::1] row = numpy.arange(num_pixels, dtype=float32) / (num_pixels - 1.0)
-        unsigned char [:, ::1] rgb_gradient = empty((num_pixels, 3), dtype=uint8)
-        float [3] start = numpy.array(start_rgb, dtype=float32)
-        int i=0
-        float * row_
-
-    with nogil:
-        for i in prange(num_pixels, schedule=SCHEDULE, num_threads=THREADS):
-           row_ = &row[i]
-           rgb_gradient[i, 0] = <unsigned char>(start[0] + row_[0] * diff_[0])
-           rgb_gradient[i, 1] = <unsigned char>(start[1] + row_[0] * diff_[1])
-           rgb_gradient[i, 2] = <unsigned char>(start[2] + row_[0] * diff_[2])
-
-    return asarray(rgb_gradient)
-
-
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cpdef np.ndarray[np.uint8_t, ndim=2] create_line_gradient_rgba(
-        int num_pixels,
-        tuple start_rgba = (255, 0, 0, 255),
-        tuple end_rgba   = (0, 255, 0, 0)
-):
-    """
-    Generate a 2D horizontal gradient of RGB(A) colors from a start color to an end color.
-
-    This function creates an array of RGB(A) values representing a smooth horizontal gradient 
-    transitioning from the specified `start_rgba` to the `end_rgba`. The gradient will 
-    consist of `num_pixels` number of pixels, with the color gradually changing from the start color 
-    to the end color across the 1D array.
+    This function generates a horizontally interpolated RGB gradient of the
+    given length, transitioning smoothly from `color_start` to `color_end`.
     
-    :param num_pixels : int; The number of pixels in the gradient (must be > 0).
-                        Determines the length of the gradient in the horizontal direction.
-
-    :param start_rgba  : tuple; A tuple representing the RGB(A) values of the starting color 
-                        (default is red: (255, 0, 0, 255)).
-
-    :param end_rgba    : tuple; A tuple representing the RGB(A) values of the ending color 
-                        (default is green: (0, 255, 0, 0)).
-
-    :return           : numpy.ndarray; A 2D numpy array of shape (num_pixels, 3), where each row 
-                        represents an RGB(A) color. The array contains the pixel values of the gradient, 
-                        with the color transitioning from the `start_rgba` to the `end_rgba`.
-
-    :raises ValueError: 
-        If the `num_pixels` is less than or equal to 0.
-        If `start_rgba` or `end_rgba` are not valid RGBA tuples of length 3, or if any of the 
-        color values are out of the valid RGBA range [0, 255].
-        If `num_pixels` is not a positive integer.
-
-    :raises TypeError:
-        If `start_rgba` or `end_rgba` are not tuples, or if they contain non-integer values.
-
-    Example:
-        gradient = create_line_gradient_between_colors(256, start_rgba=(255, 0, 0), end_rgba=(0, 0, 255))
-        # Generates a horizontal gradient from red to blue with 256 pixels.
+    The result is returned as a contiguous NumPy array of type `uint8`
+    with layout:
+    
+        [R, G, B, R, G, B, ...]  (length * 3 elements)
+    
+    Each pixel is stored as three consecutive bytes in RGB order.
+    
+    Parameters
+    ----------
+    length : int
+        Number of pixels in the gradient.
+        Must be greater than 1. A minimum length of 2 is required
+        to perform interpolation.
+    
+    color_start : tuple of 3 integers, optional
+        Starting RGB color. Each channel must be in [0, 255].
+        Default is (255, 0, 0) (red).
+    
+    color_end : tuple of 3 integers, optional
+        Ending RGB color. Each channel must be in [0, 255].
+        Default is (0, 255, 0) (green).
+    
+    Returns
+    -------
+    np.ndarray[np.uint8_t, ndim=1]
+        C-contiguous NumPy array of dtype uint8 and shape (length * 3,).
+        The returned array owns its data and is suitable for direct use
+        with low-level image APIs.
+    
+    Notes
+    -----
+    - Delegates computation to a low-level Cython kernel for performance.
+    - `color_start` and `color_end` are Python tuples and are internally
+      unpacked before being passed to the kernel.
+    - Uses fixed-point arithmetic to avoid floating-point overhead.
+    - Designed for high-performance pixel generation in tight loops.
+    
+    Raises
+    ------
+    ValueError
+        If `length <= 1` or if color tuples are invalid or out of range.
+    
+    Examples
+    --------
+    >>> grad = create_line_gradient_rgb(5, (255, 0, 0), (0, 255, 0))
+    >>> grad.shape
+    (15,)
+    
+    >>> surf = pygame.image.frombuffer(grad.tobytes(), (5, 1), "RGB")
     """
 
-    # Check if the num_pixels is a positive integer
-    if num_pixels <= 0:
-        raise ValueError("Argument num_pixels must be a positive integer greater than 0")
+    # --- Input validation ---
+    if length <= 1:
+        raise ValueError("Argument length must be a positive integer greater than 1")
 
-    # Validate the start_rgba and end_rgba tuples
-    if not isinstance(start_rgba, tuple) and len(start_rgba) != 4:
-        raise ValueError(f"start_rgba must be a tuple of 4, got {start_rgba}")
+    if not isinstance(color_start, tuple) or len(color_start) != 3:
+        raise ValueError(f"color_start must be a tuple of 3, got {color_start}")
 
-    for c in start_rgba:
-        if not(0 <= c <= 255):
-            raise ValueError(f"start_rgba must be in range [0, 255], got {start_rgba}")
-
-    if not isinstance(end_rgba, tuple) and len(end_rgba) != 4:
-        raise ValueError(f"end_rgba must be a tuple of 4, got {end_rgba}")
-    for c in end_rgba:
+    for c in color_start:
         if not (0 <= c <= 255):
-            raise ValueError(f"end_rgba must be in range [0, 255], got {end_rgba}")
+            raise ValueError(f"color_start must be in range [0, 255], got {color_start}")
 
+    if not isinstance(color_end, tuple) or len(color_end) != 3:
+        raise ValueError(f"color_end must be a tuple of 3, got {color_end}")
+
+    for c in color_end:
+        if not (0 <= c <= 255):
+            raise ValueError(f"color_end must be in range [0, 255], got {color_end}")
 
     cdef:
-        float [:] diff_ =  \
-            numpy.array(end_rgba, dtype=float32) - \
-            numpy.array(start_rgba, dtype=float32)
-        float [::1] row = numpy.arange(num_pixels, dtype=float32) / (num_pixels - <float>1.0)
-        unsigned char [:, ::1] rgba_gradient = empty((num_pixels, 4), dtype=uint8)
-        float [4] start = numpy.array(start_rgba, dtype=float32)
-        int i=0
-        float * row_
+        # Output buffer: flat array [R, G, B, R, G, B, ...]
+        unsigned char[::1] rgb_gradient = empty((length * 3), order='C', dtype=uint8)
+        unsigned char * p1
 
-    with nogil:
-        for i in prange(num_pixels, schedule=SCHEDULE, num_threads=THREADS):
-           row_ = &row[i]
-           rgba_gradient[i, 0] = <unsigned char>(start[0] + row_[0] * diff_[0])
-           rgba_gradient[i, 1] = <unsigned char>(start[1] + row_[0] * diff_[1])
-           rgba_gradient[i, 2] = <unsigned char>(start[2] + row_[0] * diff_[2])
-           rgba_gradient[i, 3] = <unsigned char>(start[3] + row_[0] * diff_[3])
+    p1 = &rgb_gradient[0]
 
-    return asarray(rgba_gradient)
+    create_line_gradient_rgb_c(
+        p1,
+        length,
+        color_start,
+        color_end,
+    )
+    return asarray(rgb_gradient, copy=False)
 
 
-
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -504,110 +476,547 @@ cpdef np.ndarray[np.uint8_t, ndim=2] create_line_gradient_rgba(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline void create_line_gradient_rgb_c(
+    unsigned char *p1,
+    const int length,
+    tuple color_start,
+    tuple color_end
+):
+    """
+    In-place generation of a 1D RGB linear gradient (low-level kernel).
+
+    This function fills a pre-allocated memory buffer with a linear RGB gradient
+    between `color_start` and `color_end`.
+    
+    Each pixel consists of three consecutive bytes in RGB order:
+    
+        [R, G, B, R, G, B, ...]
+    
+    The function is designed for high performance and is intended to be called
+    from higher-level Python/Cython wrappers.
+    
+    Parameters
+    ----------
+    p1 : unsigned char*
+        Pointer to a writable, contiguous buffer of size at least `length * 3`.
+    
+    length : int
+        Number of pixels in the gradient. Must be > 1.
+    
+    color_start : tuple of 3 integers
+        Starting RGB color. Each channel must be in [0, 255].
+    
+    color_end : tuple of 3 integers
+        Ending RGB color. Each channel must be in [0, 255].
+    
+    Returns
+    -------
+    void
+        The result is written directly into `p1` (in-place).
+    
+    Notes
+    -----
+    - Python tuple inputs are unpacked into C scalars before entering the
+      `nogil` section.
+    - The main interpolation loop executes without the GIL and uses `prange`
+      for parallelism.
+    - Uses fixed-point arithmetic (16.16 scaling) to avoid floating-point overhead.
+    - Signed deltas (`short int`) are used to correctly handle both increasing
+      and decreasing gradients without overflow.
+    - Each thread writes to independent memory regions, requiring no
+      synchronization and ensuring deterministic output.
+    - No bounds checking or validation is performed for performance reasons.
+    
+    Warnings
+    --------
+    - This is a low-level unsafe function.
+    - The caller must guarantee buffer size correctness.
+    - Invalid pointers or undersized buffers may cause memory corruption.
+    
+    Examples
+    --------
+    >>> buf = np.empty(5 * 3, dtype=np.uint8)
+    >>> create_line_gradient_rgb_c(
+    ...     <unsigned char*> buf.data,
+    ...     5,
+    ...     (255, 0, 0),
+    ...     (0, 255, 0)
+    ... )
+    """
+
+    cdef:
+
+        # Starting color components
+        unsigned char start_r = color_start[0]
+        unsigned char start_g = color_start[1]
+        unsigned char start_b = color_start[2]
+
+        # Precompute color deltas (end - start)
+        # Use signed type to avoid overflow
+        short int r = <unsigned char>color_end[0] - start_r
+        short int g = <unsigned char>color_end[1] - start_g
+        short int b = <unsigned char>color_end[2] - start_b
+
+        # fixed-point scale (16-bit fractional)
+        unsigned int scale = 65536 // (length - 1)
+        unsigned int val        # interpolation factor
+        int i = 0        # loop index
+        unsigned int i3 = 0
+
+    # --- Parallel gradient computation (GIL released) ---
+    with nogil:
+        for i in prange(length, schedule=SCHEDULE, num_threads=THREADS):
+            # Compute normalized position in [0, 1]
+            val = i * scale
+
+            i3 = i * 3
+            # Linear interpolation per channel
+            p1[i3] = <unsigned char>(start_r + ((val * r) >> 16))
+            p1[i3 + 1] = <unsigned char>(start_g + ((val * g) >> 16))
+            p1[i3 + 2] = <unsigned char>(start_b + ((val * b) >> 16))
+
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef inline np.ndarray[np.uint8_t, ndim=1] create_line_gradient_rgba(
+    const int length,
+    tuple color_start = (255, 0, 0, 255),
+    tuple color_end   = (0, 255, 0, 0)
+):
+    """
+    Generate a 1D linear RGBA gradient as a flattened NumPy array.
+    
+    This function creates a linear RGBA gradient between two colors over
+    `length` pixels. The gradient is computed using a Cython-optimized
+    core function (`create_line_gradient_rgba_c`) and returned as a
+    contiguous 1D NumPy array of type `uint8`.
+    
+    Each consecutive quadruplet in the array corresponds to a pixel:
+    [R, G, B, A].
+    
+    Parameters
+    ----------
+    length : int
+        Number of pixels in the gradient.
+        Must be greater than 1.
+    
+    color_start : tuple[int, int, int, int], optional
+        Starting RGBA color `(R, G, B, A)`.
+        Each component must be an integer in [0, 255].
+        Default is `(255, 0, 0, 255)` (opaque red).
+    
+    color_end : tuple[int, int, int, int], optional
+        Ending RGBA color `(R, G, B, A)`.
+        Each component must be an integer in [0, 255].
+        Default is `(0, 255, 0, 0)` (transparent green).
+    
+    Returns
+    -------
+    np.ndarray[np.uint8_t, ndim=1]
+        Flattened 1D RGBA array of size `(length * 4,)`.
+        Each consecutive quadruplet represents one pixel: [R, G, B, A].
+    
+    Raises
+    ------
+    ValueError
+        If:
+            - `length <= 1`
+            - `color_start` or `color_end` are not tuples of four integers
+            - Any RGBA component is outside the range [0, 255]
+    
+    Notes
+    -----
+    - Uses the low-level `create_line_gradient_rgba_c` for computation.
+    - Operates without the GIL and may leverage `prange` for parallelism.
+    - Linear interpolation formula (per channel):
+          value = start + t * (end - start)
+      where t ∈ [0, 1] across the horizontal axis.
+    - Returns a new contiguous NumPy array; modifying it does not affect
+      the internal C buffer.
+    - This array can be directly used with `pygame.image.frombuffer`
+      to create a surface:
+          surf = pygame.image.frombuffer(arr, (length, 1), "RGBA")
+    
+    Examples
+    --------
+    >>> grad = create_line_gradient_rgba(5, (255, 0, 0, 255), (0, 255, 0, 0))
+    >>> grad
+    array([255,   0,   0, 255,
+           191,  63,   0, 191,
+           127, 127,   0, 127,
+            63, 191,   0,  63,
+             0, 255,   0,   0], dtype=uint8)
+    
+    >>> arr = create_line_gradient_rgba(640)
+    >>> surf = pygame.image.frombuffer(arr, (640, 1), "RGBA")
+    >>> surf = pygame.transform.smoothscale(surf, (640, 480))
+    """
+    # --- Input validation ---
+    if length <= 1:
+        raise ValueError("Argument length must be a positive integer greater than 1")
+
+    if not isinstance(color_start, tuple) or len(color_start) != 4:
+        raise ValueError(f"color_start must be a tuple of 4, got {color_start}")
+
+    for c in color_start:
+        if not (0 <= c <= 255):
+            raise ValueError(f"color_start must be in range [0, 255], got {color_start}")
+
+    if not isinstance(color_end, tuple) or len(color_end) != 4:
+        raise ValueError(f"color_end must be a tuple of 4, got {color_end}")
+
+    for c in color_end:
+        if not (0 <= c <= 255):
+            raise ValueError(f"color_end must be in range [0, 255], got {color_end}")
+
+    cdef:
+        # Output buffer: flat array [R, G, B, A, R, G, B, A ...]
+        unsigned char[::1] rgba_gradient = empty((length * 4), order='C', dtype=uint8)
+        unsigned char *p1
+
+    p1 = &rgba_gradient[0]
+
+    create_line_gradient_rgba_c(
+        p1,
+        length,
+        color_start,
+        color_end,
+        )
+    return asarray(rgba_gradient, copy=False)
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline void create_line_gradient_rgba_c(
+    unsigned char *p1,
+    const int length,
+    tuple color_start,
+    tuple color_end
+):
+    """
+    Low-level 1D RGBA gradient generator (Cython core).
+
+    This function fills a preallocated contiguous buffer with a linear
+    RGBA gradient between two colors. The gradient is computed using
+    fixed-point arithmetic and written in-place with no additional
+    memory allocation.
+
+    It is designed as a minimal, high-performance building block for
+    higher-level gradient generation routines.
+
+    Parameters
+    ----------
+    p1 : unsigned char *p1
+        Writable, contiguous 1D buffer of size `length * 4`.
+
+        Memory layout:
+            [R, G, B, A, R, G, B, A, ...]
+
+        Requirements:
+            - Must be C-contiguous
+            - Must not be read-only
+            - Must be correctly sized (no bounds checking is performed)
+
+    length : int
+        Number of pixels in the gradient.
+        Must be greater than 1.
+
+    color_start : tuple[int, int, int, int]
+        Starting RGBA color `(R, G, B, A)`.
+        Each component must be in the range [0, 255].
+
+    color_end : tuple[int, int, int, int]
+        Ending RGBA color `(R, G, B, A)`.
+        Each component must be in the range [0, 255].
+
+    Returns
+    -------
+    None
+        The gradient is written directly into `rgba_gradient`.
+
+    Notes
+    -----
+    - This function operates without the Global Interpreter Lock (GIL)
+      and uses `prange` for parallel execution. Actual parallelism depends
+      on the Cython/OpenMP configuration.
+
+    - Fixed-point arithmetic (16.16 format) is used for interpolation:
+          t = i * (65536 / (length - 1))
+          value = start + ((t * delta) >> 16)
+
+      This avoids floating-point operations and improves performance.
+
+    - Color deltas (`r`, `g`, `b`, `a`) are stored as signed integers to
+      correctly support both increasing and decreasing gradients.
+
+    - Each loop iteration writes to a distinct memory region, making the
+      computation safe for parallel execution.
+
+    - No bounds checking (`boundscheck=False`) or safety validation is
+      performed for performance reasons.
+
+    Warnings
+    --------
+    - This is a low-level function: invalid inputs may result in undefined
+      behavior (including memory corruption or segmentation faults).
+    - Ensure that `rgba_gradient` has at least `length * 4` bytes before calling.
+    - No validation is performed on input tuples or buffer compatibility.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> buf = np.empty(5 * 4, dtype=np.uint8)
+    >>> create_line_gradient_rgba_c(
+    ...     buf,
+    ...     5,
+    ...     (255, 0, 0, 255),
+    ...     (0, 255, 0, 0)
+    ... )
+    >>> buf
+    array([255,   0,   0, 255,
+           191,  63,   0, 191,
+           127, 127,   0, 127,
+            63, 191,   0,  63,
+             0, 255,   0,   0], dtype=uint8)
+    """
+
+    cdef:
+
+        # Starting color components
+        unsigned char start_r = color_start[0]
+        unsigned char start_g = color_start[1]
+        unsigned char start_b = color_start[2]
+        unsigned char start_a = color_start[3]
+
+        # Precompute color deltas (end - start)
+        # Use signed type to avoid overflow
+        short int r = <unsigned char>color_end[ 0 ] - start_r
+        short int g = <unsigned char>color_end[ 1 ] - start_g
+        short int b = <unsigned char>color_end[ 2 ] - start_b
+        short int a = <unsigned char>color_end[ 3 ] - start_a
+
+        # fixed-point scale (16-bit fractional)
+        unsigned int scale = 65536 // (length - 1)
+        unsigned int val  # interpolation factor
+        int i = 0  # loop index
+        unsigned int i4 = 0
+
+    # --- Parallel gradient computation (GIL released) ---
+    with nogil:
+        for i in prange(length, schedule=SCHEDULE, num_threads=THREADS):
+            # Compute normalized position in [0, 1]
+            val = i * scale
+            i4 = i * 4
+            # Linear interpolation per channel
+            p1[ i4 ] = <unsigned char>(start_r + ((val * r) >> 16))
+            p1[ i4 + 1 ] = <unsigned char>(start_g + ((val * g) >> 16))
+            p1[ i4 + 2 ] = <unsigned char>(start_b + ((val * b) >> 16))
+            p1[ i4 + 3 ] = <unsigned char>(start_a + ((val * a) >> 16))
+
+
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
 cpdef object horizontal_rgb_gradient(
-        int w,
-        int h,
-        tuple color_start=(255, 0, 0),
-        tuple color_end=(0, 255, 0)
+    const int w,
+    const int h,
+    tuple color_start=(255, 0, 0),
+    tuple color_end=(0, 255, 0),
+    bint convert = False,
+    object rgb_buffer = None
 ):
     """
-    Generates a 24-bit horizontal gradient between two RGB colors.
-
-    This function creates a smooth transition from `color_start` to `color_end`
-    across a surface of the specified dimensions.
-
-    **Parameters:**
-    :param w: int
-        The width of the gradient surface in pixels (must be > 1).
-        
-    :param h: int
-        The height of the gradient surface in pixels (must be > 0).
-        
-    :param color_start: tuple (R, G, B)
-        The starting color as an (R, G, B) tuple, where each value is 0-255.
-        
-    :param color_end: tuple (R, G, B)
-        The ending color as an (R, G, B) tuple, where each value is 0-255.
-
-    **Raises:**
-    :raises ValueError:
-        If `w` or `h` is not valid.
-        If `color_start` or `color_end` is not a valid RGB tuple.
-
-    **Returns:**
-    :return: pygame.Surface
-        A 24-bit RGB pygame.Surface object of size (`w`, `h`) with the gradient applied.
-
-    **Example Usage:**
-    ```python
-
-    # Create a gradient from red to green
-    gradient = horizontal_rgb_gradient(500, 300, (255, 0, 0), (0, 255, 0))
-
-    ```
-
-    **Credits:** Function improved with collaboration from ChatGPT.
+    Generate a horizontal RGB gradient surface.
+    
+    This function creates a `pygame.Surface` containing a smooth horizontal
+    gradient between two RGB colors. The gradient is computed once for a
+    single row and then duplicated vertically for efficiency.
+    
+    This is a high-level wrapper around a Cython-optimized core function
+    (`horizontal_rgb_gradient_c`) that performs the actual computation.
+    
+    Parameters
+    ----------
+    w : int
+        Width of the gradient surface in pixels.
+        Must be greater than 1.
+    
+    h : int
+        Height of the gradient surface in pixels.
+        Must be greater than 0.
+    
+    color_start : tuple[int, int, int], optional
+        Starting color in RGB format `(R, G, B)`.
+        Each component must be an integer in the range [0, 255].
+        Default is `(255, 0, 0)` (red).
+    
+    color_end : tuple[int, int, int], optional
+        Ending color in RGB format `(R, G, B)`.
+        Each component must be an integer in the range [0, 255].
+        Default is `(0, 255, 0)` (green).
+    
+    convert : bool, optional
+        If True, the resulting surface is converted using
+        `Surface.convert()`, producing a copy optimized for fast
+        blitting to the current display (no alpha channel).
+    
+        If False, the surface returned by `pygame.image.frombuffer`
+        is used directly. In this case:
+            - The surface shares memory with the underlying buffer
+            - No additional copy is performed (zero-copy)
+            - Modifying the buffer will directly modify the surface
+    
+    rgb_buffer : buffer-like object, optional
+        Optional preallocated buffer used to store the gradient.
+    
+        Requirements:
+            - Must support the buffer protocol (e.g., NumPy array)
+            - Must be a contiguous 1D buffer of type uint8
+            - Must be writable (not read-only)
+            - Must have size `w * h * 3`
+    
+        If not provided, a new buffer is allocated internally.
+    
+    Returns
+    -------
+    pygame.Surface
+        A 24-bit RGB surface of size `(w, h)` containing the
+        horizontal gradient.
+    
+    Raises
+    ------
+    ValueError
+        If:
+            - `w <= 1` or `h <= 0`
+            - `color_start` or `color_end` are not valid RGB tuples
+            - Any color component is outside [0, 255]
+            - `rgb_buffer` is not compatible or not contiguous
+    
+    TypeError
+        If `rgb_buffer` does not support the buffer protocol.
+    
+    Notes
+    -----
+    - Only RGB components are used; no alpha channel is present.
+    
+    - The gradient is computed once for a single row and then
+      duplicated vertically using fast memory copying (`memcpy`),
+      making this implementation efficient for large surfaces.
+    
+    - The underlying computation uses fixed-point arithmetic
+      (16-bit fractional precision) to avoid per-pixel floating-point
+      operations and improve performance.
+    
+    - The core implementation runs without the GIL and may use
+      parallel execution (`prange`) depending on build configuration.
+    
+    - When `convert=False`, the returned surface directly references
+      the buffer. The buffer must remain alive for the lifetime of
+      the surface.
+    
+    - Reusing `rgb_buffer` across calls can significantly reduce
+      memory allocations in performance-critical loops.
+    
+    Examples
+    --------
+    >>> surf = horizontal_rgb_gradient(
+    ...     400, 200,
+    ...     color_start=(255, 0, 0),
+    ...     color_end=(0, 0, 255)
+    ... )
+    
+    >>> # Using a reusable NumPy buffer
+    >>> import numpy as np
+    >>> buf = np.empty((400 * 200 * 3), dtype=np.uint8)
+    >>> surf = horizontal_rgb_gradient(400, 200, rgb_buffer=buf)
+    
+    >>> # Display example
+    >>> screen = pygame.display.set_mode((400, 200))
+    >>> screen.blit(surf, (0, 0))
     """
 
-    cdef int ii
-
-    # Validate width and height
+    # Ensure width and height are valid
     if w <= 1:
-        raise ValueError("w (width) must be greater than 1.")
+        raise ValueError("Width (w) must be greater than 1.")
     if h <= 0:
-        raise ValueError("h (height) must be a positive integer.")
+        raise ValueError("Height (h) must be a positive integer.")
 
-    # Validate color tuples (Cython-friendly way)
-    if not PyTuple_Check(color_start) or PyTuple_Size(color_start) != 3:
-        raise ValueError("color_start must be a tuple of three integers (0-255).")
+    # Validate color tuples
+    if not isinstance(color_start, tuple) or len(color_start) != 3:
+        raise ValueError("color_start must be a tuple of 3 integers (R, G, B) in the range 0-255.")
 
-    if not PyTuple_Check(color_end) or PyTuple_Size(color_end) != 3:
-        raise ValueError("color_end must be a tuple of three integers (0-255).")
+    if not isinstance(color_end, tuple) or len(color_end) != 3:
+        raise ValueError("color_end must be a tuple of 3 integers (R, G, B) in the range 0-255.")
 
+    cdef int channel
     # Ensure each color component is within the valid range (0-255)
-    for ii in range(3):
-        if not (0 <= color_start[ii] <= 255):
-            raise ValueError("color_start values must be in the range 0-255.")
+    for channel in (*color_start, *color_end):
+        if not isinstance(channel, int) or not (0 <= channel <= 255):
+            raise ValueError("All RGB values in color_start and color_end must be integers between 0 and 255.")
 
-        if not (0 <= color_end[ii] <= 255):
-            raise ValueError("color_end values must be in the range 0-255.")
+    cdef unsigned char [::1] rgb_gradient
 
-    # Cython-optimized gradient generation
-    cdef:
-        # Compute the difference between start and end colors for interpolation
-        float [:] diff_ =  \
-            numpy.array(color_end, dtype=float32) - \
-            numpy.array(color_start, dtype=float32)
+    if rgb_buffer is not None:
+        try:
+            rgb_gradient = rgb_buffer
+        except:
+            raise ValueError("rgb_buffer must be a contiguous 1D buffer.")
+    else:
+        rgb_gradient = empty((w * h * 3), order='C', dtype=uint8)
 
-        # Create a row gradient factor (ranging from 0 to 1) across the width
-        float [::1] row = numpy.arange(w, dtype=float32) / (w - <float>1.0)
 
-        # Allocate memory for the RGB gradient array (unsigned 8-bit integers)
-        unsigned char [:, :, ::1] rgb_gradient = empty((h, w, 3), dtype=uint8)
-
-        # Convert color_start to a float array for fast computation
-        float [3] start = numpy.array(color_start, dtype=float32)
-
-        int j = 0  # Loop variable for height
-        int i = 0
-        float * row_  # Pointer to row data
-
-    # Use Cython's nogil for parallel processing (threaded execution)
-    with nogil:
-        for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
-            for i in range(w):
-                row_ = &row[i]  # Pointer to the current interpolation factor
-
-                # Compute the gradient for each color channel (R, G, B)
-                rgb_gradient[j, i, 0] = <unsigned char>(start[0] + row_[0] * diff_[0])  # Red
-                rgb_gradient[j, i, 1] = <unsigned char>(start[1] + row_[0] * diff_[1])  # Green
-                rgb_gradient[j, i, 2] = <unsigned char>(start[2] + row_[0] * diff_[2])  # Blue
-
-    # Convert the generated gradient array into a pygame.Surface and return it
-    return frombuffer(rgb_gradient, (w, h), "RGB")
+    return horizontal_rgb_gradient_c(
+        w,
+        h,
+        color_start,
+        color_end,
+        convert,
+        rgb_gradient
+    )
 
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -616,52 +1025,296 @@ cpdef object horizontal_rgb_gradient(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef object horizontal_rgba_gradient(
-    int w,
-    int h,
-    tuple color_start=(255, 0, 0, 255),
-    tuple color_end=(0, 255, 0, 0)
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cdef inline object horizontal_rgb_gradient_c(
+    const int w,
+    const int h,
+    tuple color_start,
+    tuple color_end,
+    bint convert,
+    unsigned char [::1] rgb_gradient
 ):
     """
-    Generates a 32-bit horizontal gradient with transparency between two RGBA colors.
-
-    This function creates a smooth horizontal transition from `color_start` to `color_end`
-    across the given width while maintaining the specified height.
-
-    **Parameters:**
-    :param w: int
-        The width of the gradient surface in pixels (must be > 1).
-
-    :param h: int
-        The height of the gradient surface in pixels (must be > 0).
-
-    :param color_start: tuple[int, int, int, int]
-        The starting color in RGBA format, where each component (R, G, B, A) is in the range 0-255.
-        Default: (255, 0, 0, 255) (opaque red).
-
-    :param color_end: tuple[int, int, int, int]
-        The ending color in RGBA format, where each component (R, G, B, A) is in the range 0-255.
-        Default: (0, 255, 0, 0) (transparent green).
-        
-    **Returns:**
-    :return: pygame.Surface
-        A 32-bit per pixel `pygame.Surface` with dimensions (w, h),
-        containing the generated gradient with an alpha channel.
-
-    **Raises:**
-    :raises ValueError:
-        - If `w` or `h` is not a valid positive integer.
-        - If `color_start` or `color_end` is not a tuple of four integers (0-255).
-        
-    **Example Usage:**
-    ```python
-
-    # Create a gradient from red to green
-    gradient = horizontal_rgba_gradient(500, 300, (255, 0, 0, 0), (0, 255, 0, 255))
-
-    ```
-    **Credits:** Function improved with collaboration from ChatGPT.
+    Low-level horizontal RGB gradient generator (Cython core).
     
+    This function generates a horizontal RGB gradient directly into a
+    preallocated contiguous buffer using optimized C-level operations.
+    It is designed as the performance-critical backend for a higher-level
+    Python wrapper.
+    
+    The gradient is computed once for a single row using fixed-point linear
+    interpolation and then duplicated vertically using fast memory copying
+    (`memcpy`).
+    
+    No Python object allocation occurs inside the main loops.
+    
+    Parameters
+    ----------
+    w : int
+        Width of the gradient in pixels.
+        Must be greater than 1.
+    
+    h : int
+        Height of the gradient in pixels.
+        Must be greater than 0.
+    
+    color_start : tuple[int, int, int]
+        Starting RGB color `(R, G, B)`.
+        Each component must be in the range [0, 255].
+    
+    color_end : tuple[int, int, int]
+        Ending RGB color `(R, G, B)`.
+        Each component must be in the range [0, 255].
+    
+    convert : bint
+        If True, the resulting surface is converted using
+        `Surface.convert()`, producing a display-optimized copy
+        (no per-pixel alpha).
+    
+        If False, a surface is created via `pygame.image.frombuffer`
+        that directly shares memory with `rgb_gradient` (zero-copy).
+    
+    rgb_gradient : unsigned char[::1]
+        A writable, contiguous 1D buffer of size `w * h * 3`.
+    
+        Memory layout (row-major):
+            [R, G, B, R, G, B, ...] (no alpha channel)
+    
+        Requirements:
+            - Must be C-contiguous
+            - Must not be read-only
+            - Must be correctly sized (no bounds checking is performed)
+    
+    Returns
+    -------
+    pygame.Surface
+        A 24-bit RGB surface of size `(w, h)` backed by the provided
+        buffer (or a converted copy if `convert=True`).
+    
+    Notes
+    -----
+    - This function executes largely without the GIL (`with nogil`) and
+      uses `prange` for parallelism. Actual parallel execution depends
+      on Cython/OpenMP configuration.
+    
+    - The algorithm operates in two phases:
+        1. A single row (`row_buf`) is computed using interpolation
+        2. The row is duplicated across all rows using `memcpy`
+    
+    - Fixed-point arithmetic (16.16 format) is used:
+          t = x * (65536 / (w - 1))
+          value = start + ((t * delta) >> 16)
+    
+      This avoids floating-point operations and improves performance.
+    
+    - Channel differences (`r`, `g`, `b`) are stored as signed integers
+      to correctly support both increasing and decreasing gradients.
+    
+    - The horizontal loop (`prange`) is safe for parallel execution
+      because each iteration writes to a distinct memory region.
+    
+    - Vertical duplication uses `memcpy`, which is typically faster
+      than recomputing each row.
+    
+    - No alpha channel is used; the resulting surface is strictly RGB.
+    
+    - When `convert=False`, the returned surface directly references
+      `rgb_gradient`. The buffer must remain alive and unchanged in size
+      for the lifetime of the surface.
+    
+    Warnings
+    --------
+    - This is a low-level function: invalid inputs may result in undefined
+      behavior (including segmentation faults).
+    - No validation is performed on `rgb_gradient` for performance reasons.
+    - Ensure the buffer has at least `w * h * 3` bytes before calling.
+    
+    Examples
+    --------
+    >>> import numpy as np
+    >>> buf = np.empty((width * height * 3), dtype=np.uint8)
+    >>> surf = horizontal_rgb_gradient_c(
+    ...     width, height,
+    ...     (255, 0, 0),
+    ...     (0, 0, 255),
+    ...     False,
+    ...     buf
+    ... )
+    >>> type(surf)
+    <class 'pygame.Surface'>
+    """
+
+    cdef:
+
+        unsigned char r_start = color_start[ 0 ]
+        unsigned char g_start = color_start[ 1 ]
+        unsigned char b_start = color_start[ 2 ]
+
+        short int r =  <unsigned char>color_end[ 0 ] - r_start
+        short int g =  <unsigned char>color_end[ 1 ] - g_start
+        short int b =  <unsigned char>color_end[ 2 ] - b_start
+
+        unsigned char *p1
+        unsigned int row = w * 3
+        unsigned char[::1] row_buf = empty(row, order='C', dtype=uint8)
+
+        int x, y
+        unsigned int scale = 65536 // (w - 1)  # fixed-point step
+        unsigned int t = 0  # accumulator (fixed-point)
+
+    # build one row
+    with nogil:
+        for x in prange(w, schedule = SCHEDULE, num_threads = THREADS):
+            t = x * scale
+            p1 = &row_buf[ x * 3 ]
+
+            # fixed-point interpolation
+            p1[ 0 ] = <unsigned char> (r_start + ((t * r) >> 16))
+            p1[ 1 ] = <unsigned char> (g_start + ((t * g) >> 16))
+            p1[ 2 ] = <unsigned char> (b_start + ((t * b) >> 16))
+
+    # copy it
+        for y in prange(h, schedule = SCHEDULE, num_threads = THREADS):
+            memcpy(&rgb_gradient[y * row], &row_buf[0], row)
+
+    # Convert the generated gradient buffer to a Pygame surface with alpha support
+    return frombuffer(rgb_gradient, (w, h), "RGB").convert() if convert else \
+        frombuffer(rgb_gradient, (w, h), "RGB")
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check = False)
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef inline object horizontal_rgba_gradient(
+        const int w,
+        const int h,
+        tuple color_start=(255, 0, 0, 255),
+        tuple color_end=(0, 255, 0, 0),
+        bint convert = False,
+        object surf = None
+):
+    """
+    Generate a horizontal RGBA gradient surface.
+
+    This function creates a `pygame.Surface` containing a smooth horizontal
+    gradient between two RGBA colors. The gradient is computed once for a
+    single scanline (row) and then duplicated vertically for efficiency.
+
+    Color interpolation is linear from `color_start` (left side) to
+    `color_end` (right side) across the width of the surface.
+
+    Parameters
+    ----------
+    w : int
+        Width of the gradient surface in pixels.
+        Must be greater than 1 (at least two pixels are required to form a gradient).
+
+    h : int
+        Height of the gradient surface in pixels.
+        Must be greater than 0.
+
+    color_start : tuple[int, int, int, int], optional
+        Starting color in RGBA format `(R, G, B, A)`.
+        Each component must be an integer in the range [0, 255].
+        Default is `(255, 0, 0, 255)` (fully opaque red).
+
+    color_end : tuple[int, int, int, int], optional
+        Ending color in RGBA format `(R, G, B, A)`.
+        Each component must be an integer in the range [0, 255].
+        Default is `(0, 255, 0, 0)` (fully transparent green).
+
+    convert : bool, optional
+        If True, the resulting surface is converted using
+        `Surface.convert_alpha()`. This creates a new surface optimized
+        for fast blitting with per-pixel alpha on the current display.
+
+        If False, the surface returned by `pygame.image.frombuffer`
+        is used directly. In this case:
+            - The surface shares memory with the underlying buffer
+            - No data copy is performed (zero-copy)
+            - Modifying the buffer will directly modify the surface
+
+    surf : pygame.Surface, optional
+        Optional existing surface whose buffer will be reused to store
+        the gradient data.
+
+        Requirements:
+            - Must be a 32-bit surface (RGBA, 4 bytes per pixel)
+            - Must be writable
+            - Must have sufficient size (w * h * 4 bytes)
+
+        If provided, no new buffer is allocated, allowing memory reuse
+        and reducing allocations in performance-critical code.
+
+    Returns
+    -------
+    pygame.Surface
+        A 32-bit RGBA surface of size `(w, h)` containing the generated
+        horizontal gradient.
+
+    Raises
+    ------
+    ValueError
+        If:
+            - `w <= 1` or `h <= 0`
+            - `color_start` or `color_end` are not tuples of 4 integers
+            - Any color component is outside the range [0, 255]
+
+    TypeError
+        If `surf` does not provide a compatible writable buffer.
+
+    Notes
+    -----
+    - The gradient is computed once for a single row and then duplicated
+      vertically using fast memory copying (e.g., `memcpy`), making this
+      implementation highly efficient for large images.
+
+    - The function is designed to run without the Global Interpreter Lock (GIL)
+      in its core implementation (`horizontal_rgba_gradient_c`), enabling
+      better parallel performance.
+
+    - Fixed-point arithmetic (typically 16-bit fractional precision) is used
+      instead of floating-point operations to improve performance and ensure
+      deterministic results across platforms.
+
+    - Linear interpolation per channel is computed as:
+          value = start + t * (end - start)
+      where `t` varies from 0.0 to 1.0 across the width.
+
+    - Alpha is interpolated the same way as RGB, allowing smooth transparency
+      gradients (e.g., fade-in / fade-out effects).
+
+    - When `convert=False`, the returned surface is backed directly by the
+      buffer. You must ensure the buffer remains alive as long as the surface
+      is in use.
+
+    Examples
+    --------
+    >>> gradient = horizontal_rgba_gradient(
+    ...     500, 300,
+    ...     (255, 0, 0, 255),
+    ...     (0, 255, 0, 255)
+    ... )
+    >>> type(gradient)
+    <class 'pygame.Surface'>
+
+    >>> # Example with transparency gradient
+    >>> gradient = horizontal_rgba_gradient(
+    ...     400, 200,
+    ...     (0, 0, 0, 0),
+    ...     (0, 0, 0, 255)
+    ... )
     """
 
     # Ensure width and height are valid
@@ -673,6 +1326,7 @@ cpdef object horizontal_rgba_gradient(
     # Validate color tuples
     if not isinstance(color_start, tuple) or len(color_start) != 4:
         raise ValueError("color_start must be a tuple of four integers (R, G, B, A) in the range 0-255.")
+
     if not isinstance(color_end, tuple) or len(color_end) != 4:
         raise ValueError("color_end must be a tuple of four integers (R, G, B, A) in the range 0-255.")
 
@@ -682,36 +1336,201 @@ cpdef object horizontal_rgba_gradient(
         if not isinstance(channel, int) or not (0 <= channel <= 255):
             raise ValueError("All RGBA values in color_start and color_end must be integers between 0 and 255.")
 
+    if surf is not None:
+        rgba_gradient = surf.get_buffer()
+    else:
+        rgba_gradient = empty((h * w * 4), order='C', dtype=uint8)
+
+
+    return horizontal_rgba_gradient_c(
+        w,
+        h,
+        color_start,
+        color_end,
+        convert,
+        rgba_gradient
+    )
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cdef inline object horizontal_rgba_gradient_c(
+    const int w,
+    const int h,
+    tuple color_start,
+    tuple color_end,
+    bint convert,
+    unsigned char [::1] rgba_gradient
+):
+
+    """
+    Low-level horizontal RGBA gradient generator (Cython core).
+    
+    This function builds a horizontal RGBA gradient directly into a
+    preallocated contiguous buffer using optimized C-level operations.
+    It is intended as the performance-critical backend for
+    `horizontal_rgba_gradient`.
+    
+    The gradient is computed once for a single row using fixed-point
+    linear interpolation and then duplicated vertically using fast
+    memory copying (`memcpy`).
+    
+    No Python object allocation occurs inside the main loops.
+    
+    Parameters
+    ----------
+    w : int
+        Width of the gradient in pixels.
+        Must be greater than 1.
+    
+    h : int
+        Height of the gradient in pixels.
+        Must be greater than 0.
+    
+    color_start : tuple[int, int, int, int]
+        Starting RGBA color `(R, G, B, A)`.
+        Values must be in the range [0, 255].
+    
+    color_end : tuple[int, int, int, int]
+        Ending RGBA color `(R, G, B, A)`.
+        Values must be in the range [0, 255].
+    
+    convert : bint
+        If True, the resulting surface is converted using
+        `Surface.convert_alpha()`, producing a display-optimized copy.
+    
+        If False, a surface is created via `pygame.image.frombuffer`
+        that directly shares memory with `rgba_gradient` (zero-copy).
+    
+    rgba_gradient : unsigned char[::1]
+        A writable, contiguous 1D buffer of size `w * h * 4`.
+    
+        Layout:
+            [R, G, B, A, R, G, B, A, ...] (row-major order)
+    
+        Requirements:
+            - Must be C-contiguous
+            - Must not be read-only
+            - Must be correctly sized (no bounds checking is performed)
+    
+    Returns
+    -------
+    pygame.Surface
+        A 32-bit RGBA surface backed by the provided buffer (or its copy
+        if `convert=True`).
+    
+    Notes
+    -----
+    - This function runs largely without the GIL (`with nogil`) and uses
+      `prange` for parallelism. Threading behavior depends on the Cython
+      build configuration and environment variables (e.g., OpenMP).
+    
+    - The gradient is computed in two phases:
+        1. A single row (`row_buf`) is generated using interpolation
+        2. The row is duplicated across all rows using `memcpy`
+    
+    - Fixed-point arithmetic (16.16 format) is used:
+          t = x * (65536 / (w - 1))
+          value = start + ((t * delta) >> 16)
+    
+      This avoids floating-point operations and ensures deterministic,
+      fast execution.
+    
+    - Channel deltas are stored as signed 16-bit integers to correctly
+      handle both increasing and decreasing gradients.
+    
+    - No bounds checking (`boundscheck=False`) or wraparound protection
+      is performed. Passing an invalid buffer may result in memory
+      corruption or crashes.
+    
+    - The use of `prange` for the horizontal pass is safe because each
+      iteration writes to a distinct memory region.
+    
+    - The vertical duplication uses `memcpy`, which is typically faster
+      than recomputing each row.
+    
+    - When `convert=False`, the returned surface directly references
+      `rgba_gradient`. The buffer must remain alive and unchanged in size
+      for the lifetime of the surface.
+    
+    Warnings
+    --------
+    - This is a low-level function: invalid inputs may lead to undefined
+      behavior (including segmentation faults).
+    - No validation is performed on `rgba_gradient` for performance reasons.
+    - Ensure that `w * h * 4` bytes are available before calling.
+    
+    Examples
+    --------
+    >>> import numpy as np
+    >>> buf = np.empty((width * height * 4), dtype=np.uint8)
+    >>> surf = horizontal_rgba_gradient_c(
+    ...     width, height,
+    ...     (255, 0, 0, 255),
+    ...     (0, 255, 0, 0),
+    ...     False,
+    ...     buf
+    ... )
+    >>> type(surf)
+    <class 'pygame.Surface'>
+    """
+
+
     cdef:
-        # Compute the color difference between start and end colors
-        float [:] diff_ = numpy.array(color_end, dtype=float32) - numpy.array(color_start, dtype=float32)
+        unsigned char r_start = color_start[0]
+        unsigned char g_start = color_start[1]
+        unsigned char b_start = color_start[2]
+        unsigned char a_start = color_start[3]
 
-        # Create a linear interpolation array for blending colors across the width
-        float [::1] row = numpy.arange(w, dtype=float32) / (w - <float>1.0)
+        # signed deltas
+        short int r = <int>color_end[0] - r_start
+        short int g = <int>color_end[1] - g_start
+        short int b = <int>color_end[2] - b_start
+        short int a = <int>color_end[3] - a_start
 
-        # Allocate memory for the gradient (h x w x 4 channels for RGBA)
-        unsigned char [:, :, ::1] rgb_gradient = empty((h, w, 4), dtype=uint8)
+        unsigned char *p1
+        unsigned int row = w * 4
+        unsigned char[::1] row_buf = empty(row, order='C', dtype=uint8)
 
-        # Convert start color to a float array for computation
-        float [4] start = numpy.array(color_start, dtype=float32)
+        int x, y
 
-        int i = 0, j = 0
-        float * row_
+        # --- fixed-point setup (16-bit fractional precision) ---
+        unsigned int scale = 65536 // (w - 1)   # step in fixed-point
+        unsigned int t = 0                          # accumulator
 
-    # Perform gradient calculation in parallel (multithreading enabled)
+    # build one row
     with nogil:
-        for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):  # Loop through height
-            for i in range(w):  # Loop through width
-                row_ = &row[i]
+        for x in prange(w, schedule = SCHEDULE, num_threads = THREADS):
+            t = x * scale
+            p1 = &row_buf[ x * 4 ]
 
-                # Compute interpolated color values for each channel
-                rgb_gradient[j, i, 0] = <unsigned char>(start[0] + row_[0] * diff_[0])  # Red
-                rgb_gradient[j, i, 1] = <unsigned char>(start[1] + row_[0] * diff_[1])  # Green
-                rgb_gradient[j, i, 2] = <unsigned char>(start[2] + row_[0] * diff_[2])  # Blue
-                rgb_gradient[j, i, 3] = <unsigned char>(start[3] + row_[0] * diff_[3])  # Alpha (Fixed incorrect index)
+            # fixed-point interpolation
+            p1[ 0 ] = <unsigned char> (r_start + ((t * r) >> 16))
+            p1[ 1 ] = <unsigned char> (g_start + ((t * g) >> 16))
+            p1[ 2 ] = <unsigned char> (b_start + ((t * b) >> 16))
+            p1[ 3 ] = <unsigned char> (a_start + ((t * a) >> 16))
 
-    # Convert the generated gradient buffer to a Pygame surface with alpha support
-    return frombuffer(rgb_gradient, (w, h), "RGBA").convert_alpha()
+        # copy it
+        for y in prange(h, schedule = SCHEDULE, num_threads = THREADS):
+            memcpy(&rgba_gradient[ y * row ], &row_buf[ 0 ], row)
+
+    # --- convert to surface ---
+    return frombuffer(rgba_gradient, (w, h), "RGBA").convert_alpha() if convert else \
+           frombuffer(rgba_gradient, (w, h), "RGBA")
+
+
+
+
+
 
 
 
@@ -719,7 +1538,8 @@ DEF r_max = 1.0 / 0.707106781 #inverse sqrt(0.5) or 1.0/cos45
 
 
 
-@cython.binding(False)
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(True)
 @cython.boundscheck(False)
 @cython.wraparound(False)
 @cython.nonecheck(False)
@@ -727,193 +1547,184 @@ DEF r_max = 1.0 / 0.707106781 #inverse sqrt(0.5) or 1.0/cos45
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef create_radial_gradient(
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef inline object radial_gradient(
     const int w,
     const int h,
     float offset_x              = 0.5,
     float offset_y              = 0.5,
     tuple color_start           = (255, 0, 0),
     tuple color_end             = (0, 0, 0),
-    object precomputed_gradient = None,  # Renamed from gradient_array_
-    float scale_factor          = r_max,  # Renamed from factor_
+    object precomputed_gradient = None,
+    float scale_factor          = r_max,
     unsigned short int threads  = 8
 ):
     """
-    Generates a radial gradient (24-bit RGB) with a smooth transition between two colors, centered 
-    within a rectangular surface of given width and height. The gradient is calculated using an optional 
-    precomputed gradient or generated dynamically, with adjustable scale and thread control.
+    Generate a radial RGB gradient image using a precomputed 1D gradient.
 
-    The gradient radiates from the center of the surface, and the transition between colors is based 
-    on the distance from the center, allowing for a variety of gradient effects (such as circular or radial).
+    This function creates a radial gradient centered at (offset_x, offset_y)
+    in normalized coordinates. Each pixel's distance from the center is mapped
+    to an index in a 1D gradient array, producing smooth radial color transitions.
 
-    :param w: int
-        The width of the output gradient surface in pixels (must be > 0).
+    Parameters
+    ----------
+    w : int
+        Width of the output image (must be > 1).
+    h : int
+        Height of the output image (must be > 1).
+    offset_x : float, optional
+        Horizontal center offset in normalized coordinates [0, 1].
+    offset_y : float, optional
+        Vertical center offset in normalized coordinates [0, 1].
+    color_start : tuple(int, int, int)
+        Starting RGB color of the gradient.
+    color_end : tuple(int, int, int)
+        Ending RGB color of the gradient.
+    precomputed_gradient : 1D array-like (uint8), optional
+        Precomputed RGB gradient array of shape (N*3,).
+        If None, a gradient is generated internally.
+    scale_factor : float
+        Scaling factor applied to radial distance.
+    threads : int
+        Number of threads used for parallel computation.
 
-    :param h: int
-        The height of the output gradient surface in pixels (must be > 0).
+    Returns
+    -------
+    pygame.Surface
+        A surface containing the generated radial gradient (RGB, 24-bit).
 
-    :param offset_x: float, optional
-        The horizontal offset of the gradient center, where 0.5 represents the center of the surface 
-        (default is 0.5). Adjust this value to shift the gradient horizontally.
-
-    :param offset_y: float, optional
-        The vertical offset of the gradient center, where 0.5 represents the center of the surface 
-        (default is 0.5). Adjust this value to shift the gradient vertically.
-
-    :param color_start: tuple (R, G, B), optional
-        A tuple representing the starting color of the gradient in RGB format (0-255). Default is 
-        (255, 0, 0), which corresponds to opaque red.
-
-    :param color_end: tuple (R, G, B), optional
-        A tuple representing the ending color of the gradient in RGB format (0-255). Default is 
-        (0, 0, 0), which corresponds to black.
-
-    :param precomputed_gradient: numpy.array, optional
-        A precomputed gradient 2d array (shape: (n, 3), containing RGB values). If not provided, a 
-        new gradient will be computed based on the specified color_start and color_end.
-
-    :param scale_factor: float, optional
-        A scaling factor that adjusts the radius of the gradient. A value greater than 1 will 
-        increase the size of the gradient, and values smaller than 1 will reduce its radius. 
-        Default is 1.4. Must be > 0.
-
-    :param threads: int, optional
-        The number of concurrent threads to use for gradient computation. The default is 8. 
-        More threads may improve performance on large surfaces.
-
-    :return: pygame.Surface
-        A `pygame.Surface` object with the generated radial gradient, centered at (w/2, h/2), 
-        in 24-bit RGB format.
-
-    :raises ValueError: If `color_start` or `color_end` is not a tuple of 3 integers.
-    :raises ValueError: If any RGB value in `color_start` or `color_end` is out of range (0-255).
-    :raises ValueError: If `scale_factor` is None or <= 0.
-    :raises ValueError: If `w` or `h` is <= 1.
-    :raises TypeError: If `precomputed_gradient` is not a contiguous array.
-    :raises ValueError: If `precomputed_gradient` is not a 2D array, not of type uint8, has length <= 1,
-        or is not in RGB format.
-        
-        
-    **Example Usage:**
-    ```python
-
-    precomputed_gradient = create_line_gradient_rgb(
-        math.sqrt(800 ** 2 + 800 ** 2),
-        start_rgb = (255, 0, 0),
-        end_rgb = (0, 0, 0))
-    
-    surface = create_radial_gradient(800, 800,
-        offset_x              = 0.5,
-        offset_y              = 0.5,
-        color_start           = (255, 0, 0),
-        color_end             = (0, 0, 0),
-        precomputed_gradient  = precomputed_gradient  
-    )
-
-    ```
-    **Credits:** Function improved with collaboration from ChatGPT.  
-    
+    Raises
+    ------
+    ValueError
+        If inputs are invalid (dimensions, colors, gradient format).
+    TypeError
+        If precomputed_gradient is not contiguous or of incorrect type.
     """
 
-    # Validate color tuples
+
     if not isinstance(color_start, tuple) or len(color_start) != 3:
         raise ValueError("color_start must be a tuple of four integers (R, G, B) in the range 0-255.")
     if not isinstance(color_end, tuple) or len(color_end) != 3:
         raise ValueError("color_end must be a tuple of four integers (R, G, B) in the range 0-255.")
 
     cdef int channel
-    # Ensure each color component is within the valid range (0-255)
+    # Ensure each color component is within [0, 255]
     for channel in (*color_start, *color_end):
         if not isinstance(channel, int) or not (0 <= channel <= 255):
             raise ValueError("All RGB values in color_start and color_end must be integers between 0 and 255.")
 
-    # Assertions to ensure valid inputs
-    # Ensure valid inputs by raising ValueError with appropriate messages
+
     if scale_factor is None or scale_factor <= 0:
-        raise ValueError("scale_factor cannot be None and  must be > 0.")
+        raise ValueError("scale_factor cannot be None and must be > 0.")
 
-    if w <= 1:
-        raise ValueError("Width (w) must be greater than 1.")
+    if w <= 1 or h <= 1:
+        raise ValueError("Width and height must be > 1.")
 
-    if h <= 1:
-        raise ValueError("Height (h) must be greater than 1.")
 
     if precomputed_gradient is not None:
         if not is_type_memoryview(precomputed_gradient):
-            if isinstance(precomputed_gradient, numpy.ndarray) and not precomputed_gradient.flags[ 'C_CONTIGUOUS' ]:
-                    raise TypeError("Argument 'precomputed_gradient' must be contiguous.")
+            if isinstance(precomputed_gradient, numpy.ndarray) and not precomputed_gradient.flags['C_CONTIGUOUS']:
+                raise TypeError("Argument 'precomputed_gradient' must be contiguous.")
 
-            if precomputed_gradient.ndim != 2:
+            # Ensure gradient is 1D
+            if precomputed_gradient.ndim != 1:
                 raise ValueError(
-                    f"Argument 'precomputed_gradient' must be a 2D array. Received: "
+                    f"Argument 'precomputed_gradient' must be a 1D array. Received: "
                     f"{(<object> precomputed_gradient).ndim} dimensions.")
 
-
-            # Ensure precomputed_gradient dtype is either uint8 or float32
+            # Ensure dtype is uint8 (RGB packed)
             if (<object>precomputed_gradient).dtype != numpy.uint8:
-                raise ValueError(f"Input array precomputed_gradient must "
-                                 f"be of type uint8, got {precomputed_gradient.dtype}.")
+                raise ValueError(
+                    f"Input array precomputed_gradient must be of type uint8, "
+                    f"got {precomputed_gradient.dtype}.")
 
+            # Ensure gradient has valid length
             if (<object>precomputed_gradient).shape[0] <= 1:
-                raise ValueError(f"Input array precomputed_gradient array length must "
-                                 f"be >1, got {precomputed_gradient.shape[0]}.")
+                raise ValueError(
+                    f"Input array precomputed_gradient array length must be >1, "
+                    f"got {precomputed_gradient.shape[0]}.")
+
 
     cdef:
-        unsigned char [:, :, ::1] rgb_array = \
-            empty((h, w, 3), dtype=uint8)
+        unsigned short int byte_size = 3
+        unsigned char[:, :, ::1] rgb_array = empty((h, w, byte_size), order='C', dtype=numpy.uint8)
+
+        # Coordinates in normalized space
         float nx, ny
+
+        # Maximum radius scaling factor
         float r0 = <float>sqrt(
-            (<float>w * <float>scale_factor) ** 2 + (<float>h * <float>scale_factor) ** 2)
+            (w * scale_factor) * (w * scale_factor) +
+            (h * scale_factor) * (h * scale_factor)
+        )
 
         int i, j
         unsigned int x
+
+        # Precompute reciprocal dimensions for normalization
         float n1 = <float>1.0 / w
         float n2 = <float>1.0 / h
 
-    cdef unsigned short int THREADS = threads
+        # Combine radial scaling constants (avoids repeated multiplications)
+        float r0_scaled = r0 * r_max
 
-    cdef unsigned char [:, ::1] gradient_array
+        # Raw pointers for fast memory access
+        unsigned char *p1  # destination pixel pointer
+        unsigned char *p2  # source gradient pointer
 
-    # If no precomputed gradient is passed, generate a new one
+    cdef:
+        unsigned short int THREADS = threads
+        unsigned char[::1] gradient_array
+
+
     if precomputed_gradient is None:
-
         precomputed_gradient = create_line_gradient_rgb(
-            <int>sqrt(w ** 2 + h ** 2),
-            start_rgb = color_start,
-            end_rgb   = color_end)
+            <int>sqrt(w * w + h * h),
+            color_start=color_start,
+            color_end=color_end
+        )
 
     gradient_array = precomputed_gradient
 
-    cdef Py_ssize_t l = gradient_array.shape[0] - 1
+    # Maximum valid gradient index
+    cdef Py_ssize_t l = len(gradient_array) // byte_size
 
     with nogil:
-        for j in prange(h, schedule = SCHEDULE, num_threads = THREADS):
+        for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
 
+            # Normalize Y coordinate and apply offset
             ny = (<float> j * n2) - <float> offset_y
 
             for i in range(w):
 
+                # Normalize X coordinate and apply offset
                 nx = (<float> i * n1) - <float> offset_x
 
-                # position in the gradient
-                x = <int> ((<float> sqrt(nx * nx + ny * ny) * r0) * <float>r_max)
+                # Compute radial distance and map to gradient index
+                x = <int>(<float>sqrt(nx * nx + ny * ny) * r0_scaled)
 
-                # check if the radius is greater than the size of the gradient,
-                # in which case, the color is black
-                if x > l:
-                    rgb_array[ j, i, 0 ] = 0
-                    rgb_array[ j, i, 1 ] = 0
-                    rgb_array[ j, i, 2 ] = 0
+
+                # Pointer to destination pixel (RGB)
+                p1 = &rgb_array[j, i, 0]
+
+                # If outside gradient range → set pixel to black
+                if x >= l:
+
+                    memset(p1, 0, byte_size)
                     continue
-                # assign the gradient
 
-                rgb_array[ j, i, 0 ] = <unsigned char> gradient_array[ x, 0 ]
-                rgb_array[ j, i, 1 ] = <unsigned char> gradient_array[ x, 1 ]
-                rgb_array[ j, i, 2 ] = <unsigned char> gradient_array[ x, 2 ]
+                # Pointer to gradient color (3 bytes per color)
+                p2 = &gradient_array[x * byte_size]
+
+                # Copy RGB values from gradient to output pixel
+                memcpy(p1, p2, byte_size * sizeof(unsigned char))
 
     return frombuffer(rgb_array, (w, h), "RGB")
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -922,7 +1733,10 @@ cpdef create_radial_gradient(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef create_radial_gradient_alpha(
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef inline object radial_gradient_rgba(
         const int w,
         const int h,
         float offset_x              = 0.5,
@@ -934,81 +1748,72 @@ cpdef create_radial_gradient_alpha(
         unsigned short int threads  = 8
 ):
     """
-    Creates a 32-bit radial gradient with transparency.
+    Generate a radial RGBA gradient image.
 
-    This function generates a radial gradient centered on the given surface,
-    blending smoothly between `color_start` and `color_end`. It supports optional
-    precomputed gradient arrays for performance optimization.
+    This function creates a radial gradient centered at (offset_x, offset_y)
+    using a 1D precomputed RGBA gradient. Each pixel is assigned a color based
+    on its radial distance from the center.
 
-    Uses `pygame.Surface.convert_alpha()` for optimal rendering.
+    The gradient is computed in normalized coordinate space, where:
+        nx = (i / w) - offset_x
+        ny = (j / h) - offset_y
 
-    :param w: 
-        int - Width of the surface in pixels.
-    
-    :param h: 
-        int - Height of the surface in pixels.
-    
-    :param offset_x: 
-        float - X-coordinate of the gradient center (relative, default: 0.5).
-    
-    :param offset_y: 
-        float - Y-coordinate of the gradient center (relative, default: 0.5).
-    
-    :param color_start: 
-        tuple - RGBA start color (default: (255, 0, 0, 255)).
-    
-    :param color_end: 
-        tuple - RGBA end color (default: (0, 0, 0, 0)).
-    
-    :param precomputed_gradient: 
-        numpy.ndarray or None - Precomputed gradient array (w, 4) in uint8 format.
-    
-    :param scale_factor: 
-        float - Scaling factor (>0, default: `r_max`).
-    
-    :param threads: 
-        int - Number of concurrent threads for computation (default: 8).
-    
-    :return: 
-        pygame.Surface - Generated radial gradient surface with per-pixel transparency.
-    
-    :raises ValueError: If `color_start` or `color_end` is not a tuple of four integers.
-    :raises ValueError: If any RGBA value in `color_start` or `color_end` is out of range (0-255).
-    :raises ValueError: If `scale_factor` is None or <= 0.
-    :raises ValueError: If `w` or `h` is <= 1.
-    :raises TypeError: If `precomputed_gradient` is not a contiguous array.
-    :raises ValueError: If `precomputed_gradient` is not a 2D array, not of type uint8, 
-        has length <= 1, or is not in RGBA format.
+    The distance from the center determines the index into the gradient array.
 
-    
-    **Example Usage:**
-    ```python
-    precomputed_gradient = create_line_gradient_rgba(
-        int(math.sqrt(800 ** 2 + 800 ** 2)),
-        start_rgba=(255, 0, 0, 255),
-        end_rgba=(0, 0, 0, 0)
-    )
+    Parameters
+    ----------
+    w : int
+        Width of the output image (must be > 1).
+    h : int
+        Height of the output image (must be > 1).
+    offset_x : float, optional
+        Horizontal center of the gradient (normalized [0, 1]).
+    offset_y : float, optional
+        Vertical center of the gradient (normalized [0, 1]).
+    color_start : tuple(int, int, int, int)
+        Starting RGBA color.
+    color_end : tuple(int, int, int, int)
+        Ending RGBA color.
+    precomputed_gradient : 1D array-like (uint8), optional
+        Precomputed RGBA gradient array (flat, length = N*4).
+        If None, it is generated internally.
+    scale_factor : float
+        Controls the spread of the radial gradient.
+    threads : int
+        Number of threads used for parallel computation.
 
-    surface = create_radial_gradient_alpha(
-        800, 800,
-        precomputed_gradient=precomputed_gradient
-    ).convert_alpha()
-    ```
+    Returns
+    -------
+    pygame.Surface
+        A 32-bit RGBA surface containing the radial gradient.
+
+    Raises
+    ------
+    ValueError
+        If inputs are invalid (dimensions, colors, gradient format).
+    TypeError
+        If precomputed_gradient is not contiguous or incorrect type.
+
+    Notes
+    -----
+    - The gradient array is expected to be flat (1D) with RGBA ordering.
+    - Each pixel is computed independently, making this function suitable
+      for parallel execution using prange.
     """
 
-    # Validate color tuples
+
     if not isinstance(color_start, tuple) or len(color_start) != 4:
         raise ValueError("color_start must be a tuple of four integers (R, G, B, A) in the range 0-255.")
     if not isinstance(color_end, tuple) or len(color_end) != 4:
         raise ValueError("color_end must be a tuple of four integers (R, G, B, A) in the range 0-255.")
 
     cdef int channel
-    # Ensure each color component is within the valid range (0-255)
+    # Ensure all RGBA components are valid integers in [0, 255]
     for channel in (*color_start, *color_end):
         if not isinstance(channel, int) or not (0 <= channel <= 255):
             raise ValueError("All RGBA values in color_start and color_end must be integers between 0 and 255.")
 
-    # Validate input parameters
+
     if scale_factor is None or scale_factor <= 0:
         raise ValueError("scale_factor must be greater than 0.")
     if w <= 1:
@@ -1016,69 +1821,105 @@ cpdef create_radial_gradient_alpha(
     if h <= 1:
         raise ValueError("Height (h) must be greater than 1.")
 
-    # Validate precomputed gradient if provided
+
     if precomputed_gradient is not None:
         if not is_type_memoryview(precomputed_gradient):
             if isinstance(precomputed_gradient, numpy.ndarray) and not precomputed_gradient.flags['C_CONTIGUOUS']:
                 raise TypeError("precomputed_gradient must be a contiguous array.")
-            if precomputed_gradient.ndim != 2:
-                raise ValueError(f"precomputed_gradient must be a 2D array. Received: "
-                                 f"{(<object> precomputed_gradient).ndim} dimensions.")
+
+            # Must be 1D flat array (RGBA packed)
+            if precomputed_gradient.ndim != 1:
+                raise ValueError(
+                    f"precomputed_gradient must be a 1D array. Received: "
+                    f"{(<object> precomputed_gradient).ndim} dimensions."
+                )
+
+            # Must be uint8 (byte data)
             if (<object> precomputed_gradient).dtype != numpy.uint8:
-                raise ValueError(f"precomputed_gradient must be of type uint8, got {precomputed_gradient.dtype}.")
+                raise ValueError(
+                    f"precomputed_gradient must be of type uint8, got {precomputed_gradient.dtype}."
+                )
+
+            # Must contain at least one color
             if (<object> precomputed_gradient).shape[0] <= 1:
-                raise ValueError(f"precomputed_gradient length must be >1, got {precomputed_gradient.shape[0]}.")
-            if (<object> precomputed_gradient).shape[1] != 4:
-                raise ValueError(f"precomputed_gradient must be in RGBA format, got {precomputed_gradient.shape[1]}.")
+                raise ValueError(
+                    f"precomputed_gradient length must be >1, got {precomputed_gradient.shape[0]}."
+                )
 
-    # Initialize the output image array (RGBA format)
-    cdef unsigned char[:, :, ::1] rgb_array = empty((h, w, 4), dtype=uint8)
-    cdef float nx, ny
-    cdef float w2 = <float>w * <float>scale_factor
-    cdef float h2 = <float>h * <float>scale_factor
-    cdef float r0 = <float>sqrt(w2 * w2 + h2 * h2)  # Maximum radius for the gradient
+    # Note: assumes gradient is in RGBA byte order (4 bytes per pixel)
 
-    cdef int i, j
-    cdef unsigned int x
-    cdef float n1 = <float>1.0 / w
-    cdef float n2 = <float>1.0 / h
-    cdef unsigned short int THREADS = threads
+    cdef:
+        unsigned char[:, :, ::1] rgb_array = empty((h, w, 4), order='C', dtype=numpy.uint8)
 
-    # Generate the gradient array if not precomputed
-    cdef unsigned char[:, ::1] gradient_array = (
+        # Normalized coordinates
+        float nx, ny
+
+        # Precompute scaled width/height
+        float w2 = <float>w * <float>scale_factor
+        float h2 = <float>h * <float>scale_factor
+
+        # Maximum radial scaling factor
+        float r0 = <float>sqrt(w2 * w2 + h2 * h2) * r_max
+
+        int i, j
+        unsigned int x
+
+        # Precompute normalization factors
+        float n1 = <float>1.0 / w
+        float n2 = <float>1.0 / h
+
+        # Thread count
+        unsigned short int THREADS = threads
+
+        # Raw pointers for fast memory access
+        unsigned char *p1  # destination pixel
+        unsigned char *p2  # source gradient pixel
+
+
+    cdef unsigned char[::1] gradient_array = (
         create_line_gradient_rgba(
             <int>sqrt(w ** 2 + h ** 2),
-            start_rgba=color_start,
-            end_rgba=color_end
+            color_start=color_start,
+            color_end=color_end
         ) if precomputed_gradient is None else precomputed_gradient
     )
 
-    cdef unsigned int l = <object> gradient_array.shape[0] - 1  # Maximum gradient index
+    # Total byte length of gradient
+    cdef unsigned int l = len(gradient_array) - 1
 
-    # Parallel processing for performance optimization
     with nogil:
         for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
+
+            # Normalize Y coordinate relative to center
             ny = (<float>j * n2) - <float>offset_y
+
             for i in range(w):
+
+                # Normalize X coordinate relative to center
                 nx = (<float>i * n1) - <float>offset_x
-                x = <int>((<float>sqrt(nx * nx + ny * ny) * r0) * r_max)  # Compute radial distance
+
+                # Compute radial distance and map to gradient index
+                x = <int>(<float>sqrt(nx * nx + ny * ny) * r0)
+
+                # Pointer to destination pixel (RGBA)
+                p1 = &rgb_array[j, i, 0]
+
+                # If outside gradient range → set transparent black
                 if x > l:
-                    # Out of bounds, assign fully transparent black
-                    rgb_array[j, i, 0] = 0
-                    rgb_array[j, i, 1] = 0
-                    rgb_array[j, i, 2] = 0
-                    rgb_array[j, i, 3] = 0
-                else:
-                    # Assign computed gradient color
-                    rgb_array[j, i, 0] = <unsigned char>gradient_array[x, 0]
-                    rgb_array[j, i, 1] = <unsigned char>gradient_array[x, 1]
-                    rgb_array[j, i, 2] = <unsigned char>gradient_array[x, 2]
-                    rgb_array[j, i, 3] = <unsigned char>gradient_array[x, 3]
+                    memset(p1, 0, 4)
+                    continue
+
+                # Pointer to gradient color (4 bytes per pixel)
+                p2 = &gradient_array[x * 4]
+
+                # Copy RGBA from gradient to output
+                memcpy(p1, p2, 4)
 
     return frombuffer(rgb_array, (w, h), "RGBA")
 
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1087,152 +1928,348 @@ cpdef create_radial_gradient_alpha(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef create_quarter_radial_gradient(
-        int width_,
-        int height_,
-        tuple start_color_           = (255, 0, 0),
-        tuple end_color_             = (0, 0, 0),
-        object gradient_array_       = None,
-        float factor_                = 1.4,
-        unsigned short int threads_  = 8
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef inline object quadrant_radial_gradient(
+        const int w,
+        const int h,
+        tuple color_start=(255, 0, 0),
+        tuple color_end=(0, 0, 0),
+        object gradient_lut=None,
+        float scale_factor=1.4,
+        unsigned short int threads=8
 ):
     """
-    Generates a quarter radial gradient (24-bit opaque).
+    Generate a radial RGB gradient using quadrant symmetry for performance.
 
-    This function creates a **radial gradient** by iterating over the **northwest (NW) quarter** 
-    of the surface (w/2, h/2) and mirroring the computed pixels to the remaining three 
-    quadrants (**northeast (NE), southeast (SE), and southwest (SW)**).  
+    This function computes only the top-left quarter of the image and mirrors
+    the result into the other three quadrants (NW, NE, SE, SW), reducing
+    computation by ~4x.
 
-    The gradient transitions from `start_color_` at the center to `end_color_` at the edges.  
+    The gradient is sampled from a 1D RGB lookup table (gradient_lut)
 
-    Parameters:
+    Parameters
     ----------
-    width_ : int  
-        The width of the surface in pixels.  
-    height_ : int  
-        The height of the surface in pixels.  
-    start_color_ : tuple (R, G, B), optional  
-        The starting color (center of the gradient). Default is **(255, 0, 0) [Red]**.  
-    end_color_ : tuple (R, G, B), optional  
-        The ending color (outer edge of the gradient). Default is **(0, 0, 0) [Black]**.  
-    gradient_array_ : numpy.ndarray, optional  
-        A NumPy array of shape `(width, 3)`, containing precomputed RGB color values (`uint8`).  
-        If `None`, the gradient is computed dynamically.  
-    factor_ : float, optional  
-        Controls the intensity and spread of the gradient. **Must be > 0**. Default is **1.4**.  
-    threads_ : int, optional  
-        Number of concurrent threads to use for computation. Default is **8**.  
+    w : int
+        Image width.
+    h : int
+        Image height.
+    color_start : tuple (R, G, B)
+        Starting color of the gradient.
+    color_end : tuple (R, G, B)
+        Ending color of the gradient.
+    gradient_lut : 1D uint8 buffer (optional)
+        Precomputed RGB gradient lookup table (interleaved RGBRGB...).
+        If None, it is generated internally.
+    scale_factor : float
+        Scales the effective radius of the gradient.
+        Larger values "stretch" the gradient outward.
+    threads : int
+        Number of threads used for parallel computation.
 
-    Returns:
+    Returns
     -------
-    pygame.Surface  
-        A `pygame.Surface` object containing the radial gradient, **centered at (width/2, height/2)**.  
+    Image-like object
+        RGB image buffer of shape (h, w).
+
+    Notes
+    -----
+    - Memory layout is C-contiguous: (h, w, 3)
+    - Uses prange for parallelism (thread-safe due to quadrant partitioning)
+    - Uses memcpy for fast RGB copy (3 bytes per pixel)
     """
 
-
+    # --- Input validation ---
     assert r_max != 0, "Constant r_max cannot be null"
-    if factor_ <=0:
-        raise ValueError("Argument amplitude cannot be <= 0.0 default is 1.4")
-    assert width_ > 0, "Argument w cannot be <=0"
-    assert height_ > 0, "Argument h cannot be <=0"
+
+    if scale_factor <= 0:
+        raise ValueError("Argument amplitude cannot be <= 0.0 (default is 1.4)")
+
+    assert w > 0, "Argument w cannot be <= 0"
+    assert h > 0, "Argument h cannot be <= 0"
 
     cdef:
-
+        # Normalized coordinates centered around 0
         float nx, ny
-        float w2 = <float>width_ * <float>factor_
-        float h2 = <float>height_ * <float>factor_
-        float r0 = <float>sqrt(w2 * w2 + h2 * h2)
-        unsigned char [:, :, ::1] rgb_array = empty((height_, width_, 3), dtype=uint8)
+
+        # Scaled dimensions (used to compute max radius)
+        float w2 = <float>w * scale_factor
+        float h2 = <float>h * scale_factor
+
+        # Maximum radius scaling factor
+        float r0 = <float>sqrt(w2 * w2 + h2 * h2) * r_max
+
+        # Output RGB image buffer (C-contiguous: [row, col, channel])
+        unsigned char[:, :, ::1] rgb_array = empty((h, w, 3), order='C', dtype=uint8)
 
         int i, j
-        unsigned int x
-        float n1 = <float>1.0 / width_
-        float n2 = <float>1.0 / height_
-        unsigned char * g1
-        unsigned char * g2
-        unsigned char * g3
-        unsigned int width_1 = width_ - 1
-        unsigned int height_1 = height_ - 1
-        unsigned w_i
-        unsigned h_j
+        unsigned int x  # index into gradient LUT
 
-    cdef unsigned short int THREADS = threads_
+        # Precompute normalization factors (avoid division in loop)
+        float n1 = <float>1.0 / w
+        float n2 = <float>1.0 / h
 
-    cdef unsigned char [:, ::1] gradient_array__
+        # Pointers for fast memory access
+        unsigned char *p1  # source (gradient LUT)
+        unsigned char *p2  # destination (image buffer)
 
-    if gradient_array_ is None:
+        # Precompute bounds for symmetry
+        unsigned int w1 = w - 1
+        unsigned int h1 = h - 1
+        unsigned int w_i
+        unsigned int h_j
 
-        gradient_array_ = create_line_gradient_rgb(
-            <int>sqrt(width_ * width_ + (height_ * <float>0.5) * (height_ * <float>0.5)),
-            start_rgb=start_color_,
-            end_rgb=end_color_
+    cdef unsigned short int THREADS = threads
+
+    # 1D gradient buffer (interleaved RGB)
+    cdef unsigned char[::1] gradient_1d
+
+    # --- Build gradient lookup table if not provided ---
+    if gradient_lut is None:
+        gradient_lut = create_line_gradient_rgb(
+            <int>sqrt(w * w + h * h),
+            color_start=color_start,
+            color_end=color_end
         )
 
+    gradient_1d = gradient_lut
 
-    gradient_array__ = gradient_array_
-    cdef unsigned int l = <object> gradient_array__.shape[0] - 1
+    # Last valid index in LUT (used for clamping if needed)
+    cdef unsigned int l = len(gradient_1d) - 1
 
-
+    # --- Main computation (parallel over half height) ---
     with nogil:
-        for j in prange(height_ >> 1, schedule=SCHEDULE, num_threads=THREADS):
-            ny = (<float> j * n2) - <float> 0.5
+        for j in prange(h >> 1, schedule=SCHEDULE, num_threads=THREADS):
 
-            for i in range(width_ >> 1):
-                nx = (<float>i * n1) - <float> 0.5
+            # Normalize Y to [-0.5, 0.5]
+            ny = (<float>j * n2) - 0.5
 
-                # position in the gradient
-                x = <int>((<float>sqrt(nx * nx + ny * ny) * r0) * r_max)
+            for i in range(w >> 1):
 
-                g1 = &gradient_array__[x, 0]
-                g2 = &gradient_array__[x, 1]
-                g3 = &gradient_array__[x, 2]
+                # Normalize X to [-0.5, 0.5]
+                nx = (<float>i * n1) - 0.5
 
+                # Compute radial distance and map to LUT index
+                # (distance -> gradient position)
+                x = <int>(sqrt(nx * nx + ny * ny) * r0)
+
+                # Convert pixel index to RGB index (3 bytes per pixel)
+                x = x * 3
+
+                # Pointer to current pixel (top-left quadrant)
+                p2 = &rgb_array[ j, i, 0 ]
+
+                # Symmetric coordinates
+                w_i = w1 - i
+                h_j = h1 - j
+
+                if x > l:
+                    memset(p2, 0, 3)
+                    # NE
+                    memset(&rgb_array[ j, w_i, 0 ], 0, 3)
+                    # SE
+                    memset(&rgb_array[ h_j, w_i, 0 ], 0, 3)
+                    # SW
+                    memset(&rgb_array[ h_j, i, 0 ], 0, 3)
+                    continue
+
+
+                # Pointer to gradient color (R,G,B)
+                p1 = &gradient_1d[x]
+
+                # NW (original)
+                memcpy(p2, p1, 3)
+                # NE
+                memcpy(&rgb_array[j, w_i, 0], p1, 3)
+                # SE
+                memcpy(&rgb_array[h_j, w_i, 0], p1, 3)
+                # SW
+                memcpy(&rgb_array[h_j, i, 0], p1, 3)
+
+    # Convert raw buffer into image object
+    return frombuffer(rgb_array, (w, h), "RGB")
+
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef inline object quadrant_radial_gradient_alpha(
+        const int w,
+        const int h,
+        tuple color_start=(255, 0, 0, 255),
+        tuple color_end=(0, 0, 0, 0),
+        object gradient_lut=None,
+        float scale_factor=1.4,
+        unsigned short int threads=8
+):
+    """
+    Generate a radial RGBA gradient using quadrant symmetry and a lookup table.
+
+    This function computes the gradient for the top-left quadrant only and mirrors
+    the result into the other three quadrants (NE, SE, SW), reducing computation
+    by ~4x.
+
+    The gradient is sampled from a 1D RGBA lookup table (gradient_lut) where
+    each pixel is stored as 4 consecutive bytes (R, G, B, A).
+
+    Parameters
+    ----------
+    w : int
+        Image width.
+    h : int
+        Image height.
+    color_start : tuple (R, G, B, A)
+        Starting color of the gradient.
+    color_end : tuple (R, G, B, A)
+        Ending color of the gradient (often transparent).
+    gradient_lut : 1D uint8 buffer (optional)
+        Precomputed RGBA gradient (interleaved: RGBARGBA...).
+        If None, it is generated internally.
+    scale_factor : float
+        Controls how far the gradient extends. Larger values stretch it.
+    threads : int
+        Number of threads used for parallel computation (prange).
+
+    Returns
+    -------
+    Image-like object
+        RGBA image buffer of shape (h, w).
+
+    Notes
+    -----
+    - Memory layout is C-contiguous: (h, w, 4)
+    - Uses memcpy (fast) for pixel writes (4 bytes per pixel)
+    - Thread-safe due to quadrant partitioning (no overlapping writes)
+    """
+
+    # --- Input validation ---
+    assert r_max != 0, "Constant r_max cannot be null"
+
+    if scale_factor <= 0:
+        raise ValueError("Argument amplitude cannot be <= 0.0 (default is 1.4)")
+
+    assert w > 0, "Argument w cannot be <= 0"
+    assert h > 0, "Argument h cannot be <= 0"
+
+    cdef:
+        # Normalized coordinates centered around 0
+        float nx, ny
+
+        # Scaled dimensions (affects gradient radius)
+        float w2 = <float>w * scale_factor
+        float h2 = <float>h * scale_factor
+
+        # Maximum radius scaling factor
+        float r0 = <float>sqrt(w2 * w2 + h2 * h2) * r_max
+
+        # Output buffer: (row, col, RGBA), C-contiguous
+        unsigned char[:, :, ::1] rgb_array = empty((h, w, 4), order='C', dtype=numpy.uint8)
+
+        int i, j
+        unsigned int x  # index into LUT
+
+        # Precomputed normalization factors
+        float n1 = 1.0 / w
+        float n2 = 1.0 / h
+
+        # Pointers for fast memory operations
+        unsigned char *p1  # source (gradient LUT)
+        unsigned char *p2  # destination (image buffer)
+
+        # Precomputed symmetry bounds
+        unsigned int width_1 = w - 1
+        unsigned int height_1 = h - 1
+        unsigned int w_i
+        unsigned int h_j
+
+    cdef unsigned short int THREADS = threads
+
+    # 1D RGBA gradient buffer
+    cdef unsigned char[::1] gradient_1d
+
+    # --- Build gradient LUT if not provided ---
+    if gradient_lut is None:
+        gradient_lut = create_line_gradient_rgba(
+            <int>sqrt(w * w + h * h),
+            color_start=color_start,
+            color_end=color_end
+        )
+
+    gradient_1d = gradient_lut
+
+    # Last valid index in LUT (used for bounds checking)
+    cdef unsigned int l = len(gradient_1d) - 1
+
+    # --- Main loop (parallel over half height) ---
+    with nogil:
+        for j in prange(h >> 1, schedule=SCHEDULE, num_threads=THREADS):
+
+            # Normalize Y coordinate to [-0.5, 0.5]
+            ny = (j * n2) - 0.5
+
+            for i in range(w >> 1):
+
+                # Normalize X coordinate to [-0.5, 0.5]
+                nx = (i * n1) - 0.5
+
+                # Compute radial distance and map to LUT index
+                x = <int>(sqrt(nx * nx + ny * ny) * r0)
+
+                # Convert pixel index → byte index (RGBA = 4 bytes)
+                x = x * 4
+
+                # Pointers to source color and destination pixel
+                p1 = &gradient_1d[x]
+                p2 = &rgb_array[j, i, 0]
+
+                # Compute symmetric coordinates
                 w_i = width_1 - i
                 h_j = height_1 - j
 
+                # --- Bounds safety check ---
+                # If index exceeds LUT, write transparent pixels
                 if x > l:
-                    # NW
-                    rgb_array[j, i, 0] = 0
-                    rgb_array[j, i, 1] = 0
-                    rgb_array[j, i, 2] = 0
-                    # NE
-                    rgb_array[j, w_i, 0] = 0
-                    rgb_array[j, w_i, 1] = 0
-                    rgb_array[j, w_i, 2] = 0
+                    # Fill 4 symmetric pixels with zeros (RGBA = 0,0,0,0)
+                    memset(p2, 0, 4)                              # NW
+                    memset(&rgb_array[j, w_i, 0], 0, 4)           # NE
+                    memset(&rgb_array[h_j, w_i, 0], 0, 4)         # SE
+                    memset(&rgb_array[h_j, i, 0], 0, 4)           # SW
 
-                    # SE
-                    rgb_array[h_j, w_i, 0] = 0
-                    rgb_array[h_j, w_i, 1] = 0
-                    rgb_array[h_j, w_i, 2] = 0
+                    # Skip remaining code in this iteration
+                    continue
 
-                    # SW
-                    rgb_array[h_j, i, 0] = 0
-                    rgb_array[h_j, i, 1] = 0
-                    rgb_array[h_j, i, 2] = 0
+                # --- Copy color to 4 quadrants (symmetry optimization) ---
 
-                else:
-                    # NW
-                    rgb_array[j, i, 0] = g1[0]
-                    rgb_array[j, i, 1] = g2[0]
-                    rgb_array[j, i, 2] = g3[0]
-                    # NE
-                    rgb_array[j, w_i, 0] = g1[0]
-                    rgb_array[j, w_i, 1] = g2[0]
-                    rgb_array[j, w_i, 2] = g3[0]
-                    # SE
-                    rgb_array[h_j, w_i, 0] = g1[0]
-                    rgb_array[h_j, w_i, 1] = g2[0]
-                    rgb_array[h_j, w_i, 2] = g3[0]
-                    # SW
-                    rgb_array[h_j, i, 0] = g1[0]
-                    rgb_array[h_j, i, 1] = g2[0]
-                    rgb_array[h_j, i, 2] = g3[0]
+                # NW (original computed pixel)
+                memcpy(p2, p1, 4)
 
-    return frombuffer(rgb_array, (width_, height_), "RGB")
+                # NE (mirror horizontally)
+                memcpy(&rgb_array[j, w_i, 0], p1, 4)
+
+                # SE (mirror horizontally + vertically)
+                memcpy(&rgb_array[h_j, w_i, 0], p1, 4)
+
+                # SW (mirror vertically)
+                memcpy(&rgb_array[h_j, i, 0], p1, 4)
+
+    # Convert raw buffer to image-like object
+    return frombuffer(rgb_array, (w, h), "RGBA")  # .convert_alpha()
 
 
 
-
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1241,187 +2278,34 @@ cpdef create_quarter_radial_gradient(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef create_quarter_radial_gradient_alpha(
-        int width_,
-        int height_,
-        tuple start_color_            = (255, 0, 0, 255),
-        tuple end_color_              = (0, 0, 0, 0),
-        object gradient_array_        = None,
-        float factor_                 = 1.4,
-        unsigned short int threads_   = 8
-):
-    """
-    Generates a quarter radial gradient with alpha transparency (32-bit).
-
-    This function creates a **radial gradient with transparency** by iterating over the 
-    **northwest (NW) quarter** of the surface (width/2, height/2) and mirroring the computed 
-    pixels to the remaining three quadrants (**northeast (NE), southeast (SE), and southwest (SW)**).  
-
-    The gradient smoothly transitions from `start_color_` at the center to `end_color_` at the edges, 
-    incorporating **alpha blending for transparency**.
-
-    Parameters:
-    ----------
-    width_ : int  
-        The width of the surface in pixels.  
-    height_ : int  
-        The height of the surface in pixels.  
-    start_color_ : tuple (R, G, B, A), optional  
-        The color at the **center** of the gradient (RGBA format).  
-        Default is **(255, 0, 0, 255) [Opaque Red]**.  
-    end_color_ : tuple (R, G, B, A), optional  
-        The color at the **outer edge** of the gradient (RGBA format).  
-        Default is **(0, 0, 0, 0) [Fully Transparent Black]**.  
-    gradient_array_ : numpy.ndarray, optional  
-        A NumPy array of shape `(width, 4)`, containing precomputed RGBA color values (`uint8`).  
-        If `None`, the gradient is computed dynamically.  
-    factor_ : float, optional  
-        Controls the intensity and spread of the gradient. **Must be > 0**. Default is **1.4**.  
-    threads_ : int, optional  
-        Number of concurrent threads to use for computation. Default is **8**.  
-
-    Returns:
-    -------
-    pygame.Surface  
-        A `pygame.Surface` object containing the radial gradient, **centered at (width/2, height/2)**, 
-        with **alpha transparency for smooth blending**.  
-    """
-
-
-    assert r_max != 0, "Constant r_max cannot be null"
-    if factor_ <=0:
-        raise ValueError("Argument amplitude cannot be <= 0.0 default is 1.4")
-    assert width_ > 0, "Argument w cannot be <=0"
-    assert height_ > 0, "Argument h cannot be <=0"
-
-    cdef:
-
-        float nx, ny
-        float w2 = <float>width_ * <float>factor_
-        float h2 = <float>height_ * <float>factor_
-        float r0 = <float>sqrt(w2 * w2 + h2 * h2)
-        unsigned char [:, :, ::1] rgb_array = empty((height_, width_, 4), dtype=uint8)
-
-        int i, j
-        unsigned int x
-        float n1 = <float>1.0 / width_
-        float n2 = <float>1.0 / height_
-        unsigned char * g1
-        unsigned char * g2
-        unsigned char * g3
-        unsigned char * g4
-        unsigned int width_1  = width_ - 1
-        unsigned int height_1 = height_ - 1
-        unsigned w_i
-        unsigned h_j
-
-    cdef unsigned short int THREADS = threads_
-
-    cdef unsigned char [:, ::1] gradient_array__
-
-    if gradient_array_ is None:
-
-        gradient_array_ = create_line_gradient_rgba(
-            <int>sqrt(width_ * width_ + (height_ * <float>0.5) * (height_ * <float>0.5)),
-            start_rgba=start_color_,
-            end_rgba=end_color_
-        )
-
-    gradient_array__ = gradient_array_
-    cdef unsigned int l = <object> gradient_array__.shape[0] - 1
-
-
-    with nogil:
-        for j in prange(height_ >> 1, schedule=SCHEDULE, num_threads=THREADS):
-            ny = (<float> j * n2) - <float> 0.5
-
-            for i in range(width_ >> 1):
-                nx = (<float>i * n1) - <float> 0.5
-
-                # position in the gradient
-                x = <int>((<float>sqrt(nx * nx + ny * ny) * r0) * r_max)
-
-                g1 = &gradient_array__[x, 0]
-                g2 = &gradient_array__[x, 1]
-                g3 = &gradient_array__[x, 2]
-                g4 = &gradient_array__[x, 3]
-
-                w_i = width_1 - i
-                h_j = height_1 - j
-
-                if x > l:
-                    # NW
-                    rgb_array[j, i, 0] = 0
-                    rgb_array[j, i, 1] = 0
-                    rgb_array[j, i, 2] = 0
-                    rgb_array[j, i, 3] = 0
-                    # NE
-                    rgb_array[j, w_i, 0] = 0
-                    rgb_array[j, w_i, 1] = 0
-                    rgb_array[j, w_i, 2] = 0
-                    rgb_array[j, w_i, 3] = 0
-
-                    # SE
-                    rgb_array[h_j, w_i, 0] = 0
-                    rgb_array[h_j, w_i, 1] = 0
-                    rgb_array[h_j, w_i, 2] = 0
-                    rgb_array[h_j, w_i, 3] = 0
-
-                    # SW
-                    rgb_array[h_j, i, 0] = 0
-                    rgb_array[h_j, i, 1] = 0
-                    rgb_array[h_j, i, 2] = 0
-                    rgb_array[h_j, i, 3] = 0
-
-                else:
-                    # NW
-                    rgb_array[j, i, 0] = g1[0]
-                    rgb_array[j, i, 1] = g2[0]
-                    rgb_array[j, i, 2] = g3[0]
-                    rgb_array[j, i, 3] = g4[0]
-                    # NE
-                    rgb_array[j, w_i, 0] = g1[0]
-                    rgb_array[j, w_i, 1] = g2[0]
-                    rgb_array[j, w_i, 2] = g3[0]
-                    rgb_array[j, w_i, 3] = g4[0]
-                    # SE
-                    rgb_array[h_j, w_i, 0] = g1[0]
-                    rgb_array[h_j, w_i, 1] = g2[0]
-                    rgb_array[h_j, w_i, 2] = g3[0]
-                    rgb_array[h_j, w_i, 3] = g4[0]
-                    # SW
-                    rgb_array[h_j, i, 0] = g1[0]
-                    rgb_array[h_j, i, 1] = g2[0]
-                    rgb_array[h_j, i, 2] = g3[0]
-                    rgb_array[h_j, i, 3] = g4[0]
-
-    return frombuffer(rgb_array, (width_, height_), "RGBA").convert_alpha()
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cpdef float _test_color_dist_hsv(list rgb1, list rgb2):
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef inline float _test_color_dist_hsv(list rgb1, list rgb2):
     """
     TEST ONLY
     """
     cdef hsv hsv_1, hsv_2
     hsv_1 = struct_rgb_to_hsv(<float>rgb1[0]/<float>255.0, <float>rgb1[1]/<float>255.0, <float>rgb1[2]/<float>255.0)
     hsv_2 = struct_rgb_to_hsv(<float>rgb2[0]/<float>255.0, <float>rgb2[1]/<float>255.0, <float>rgb2[2]/<float>255.0)
-    return color_dist_hsv(hsv_1, hsv_2)
+    return squared_hsv_distance(hsv_1, hsv_2)
 
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
 @cython.nonecheck(False)
 @cython.cdivision(True)
 @cython.profile(False)
 @cython.initializedcheck(False)
-cdef float color_dist_hsv(const hsv hsv_1, const hsv hsv_2)nogil:
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline float squared_hsv_distance(const hsv hsv_1, const hsv hsv_2)nogil:
 
     """
     Computes the squared Euclidean distance between two colors in the HSV color space.
@@ -1449,6 +2333,8 @@ cdef float color_dist_hsv(const hsv hsv_1, const hsv hsv_2)nogil:
     return (hsv_1.h - hsv_2.h) ** 2 + (hsv_1.s - hsv_2.s) ** 2 + (hsv_1.v - hsv_2.v) ** 2
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1457,16 +2343,22 @@ cdef float color_dist_hsv(const hsv hsv_1, const hsv hsv_2)nogil:
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef float _test_color_dist_hsl(list rgb1, list rgb2):
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cpdef inline float _test_color_dist_hsl(list rgb1, list rgb2):
     """
     TEST ONLY
     """
     cdef hsl hsl_1, hsl_2
     hsl_1 = struct_rgb_to_hsl(<float>rgb1[0]/255.0, <float>rgb1[1]/255.0, <float>rgb1[2]/255.0)
     hsl_2 = struct_rgb_to_hsl(<float>rgb2[0]/255.0, <float>rgb2[1]/255.0, <float>rgb2[2]/255.0)
-    return color_dist_hsl(hsl_1, hsl_2)
+    return squared_hsl_distance(hsl_1, hsl_2)
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1475,7 +2367,11 @@ cpdef float _test_color_dist_hsl(list rgb1, list rgb2):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cdef float color_dist_hsl(const hsl hsl_1, const hsl hsl_2)nogil:
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline float squared_hsl_distance(const hsl hsl_1, const hsl hsl_2)nogil:
     """
     Computes the squared Euclidean distance between two colors in the HSL color space.
     
@@ -1502,6 +2398,8 @@ cdef float color_dist_hsl(const hsl hsl_1, const hsl hsl_2)nogil:
 
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1510,7 +2408,10 @@ cdef float color_dist_hsl(const hsl hsl_1, const hsl hsl_2)nogil:
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef (unsigned char, unsigned char, unsigned char) test_color_diff_hsv(
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef inline (unsigned char, unsigned char, unsigned char) test_color_diff_hsv(
         list rgb__,
         palette_
 ):
@@ -1549,6 +2450,8 @@ cpdef (unsigned char, unsigned char, unsigned char) test_color_diff_hsv(
 
 
 
+# todo pass pointer for variable and modify inplace
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1557,7 +2460,10 @@ cpdef (unsigned char, unsigned char, unsigned char) test_color_diff_hsv(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cdef (unsigned char, unsigned char, unsigned char) closest_hsv_color(
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cdef inline (unsigned char, unsigned char, unsigned char) closest_hsv_color(
         const rgb target_color,
         const float [:, ::1] color_palette,
         const Py_ssize_t palette_size):
@@ -1606,34 +2512,31 @@ cdef (unsigned char, unsigned char, unsigned char) closest_hsv_color(
     """
 
     if target_color.r > 1.0 or target_color.g > 1.0 or target_color.b > 1.0:
-        raise ValueError(f"Argument target_color struct has at least "
-                         f"one value greater than 1.0, values are: "
-                         f"'{target_color.r}, {target_color.g}, {target_color.b}'")
+        raise ValueError(
+            f"target_color values must be <= 1.0, got "
+            f"{target_color.r}, {target_color.g}, {target_color.b}"
+        )
 
-    if color_palette is not None:
+    if palette_size <= 0:
+        raise ValueError("palette_size must be > 0")
 
-        if not is_type_memoryview(color_palette) and isinstance(color_palette, np.ndarray):
-            if not color_palette.flags['C_CONTIGUOUS']:
-                raise TypeError(f"Argument palette_ must be a contiguous 2d array.")
+    if isinstance(color_palette, np.ndarray):
 
-            if color_palette.ndim != 2 or color_palette.shape[1] != 3:
-                raise TypeError(
-                    f"argument palette_ must have 2 dimensions (w, 3) "
-                    f"containing RGB values, got '{color_palette.ndim} "
-                    f"dimensions and '{color_palette.shape[1]} color components.")
-
-            if color_palette.shape[0] == 0:
-                raise TypeError(f"Argument palette_ length cannot be zero.")
+        if color_palette.ndim != 2 or color_palette.shape[1] != 3:
+            raise TypeError(
+                f"argument palette_ must have 2 dimensions (w, 3) "
+                f"containing RGB values, got '{color_palette.ndim} "
+                f"dimensions and '{color_palette.shape[1]} color components.")
 
 
-            if palette_size != color_palette.shape[0]:
-                raise ValueError(f"Argument palette_size ({palette_size}) does not match the "
-                         f"length of the array palette_ ({color_palette.shape[0]}).")
+        if palette_size != color_palette.shape[0]:
+            raise ValueError(f"Argument palette_size ({palette_size}) does not match the "
+                     f"length of the array palette_ ({color_palette.shape[0]}).")
 
     cdef:
         int i  # Loop index for iterating through the palette
         hsv hsv1, hsv2  # HSV color structs for target_color and each palette color
-        float min_value  # Stores the minimum color difference (HSV)
+        float max_value  # Stores the minimum color difference (HSV)
         float current_value  # Holds the current HSV difference for each palette color
         int min_index = 0 # Index of the color with the minimum difference
         const float * p1  # Pointer to the current palette color in the loop
@@ -1642,21 +2545,21 @@ cdef (unsigned char, unsigned char, unsigned char) closest_hsv_color(
         # Convert the RGB value of target_color to HSV (target_color is in RGB normalized)
         hsv1 = struct_rgb_to_hsv(target_color.r, target_color.g, target_color.b)
 
-        # Set initial minimum difference to a large value (max possible RGB distance)
-        min_value = <float> (255 ** 2 + 255 ** 2 + 255 ** 2)
+        #  (max possible RGB distance)
+        max_value = <float> (255 ** 2 + 255 ** 2 + 255 ** 2)
 
         # Loop through the palette to find the closest color in HSV space
         for i in range(palette_size):
             p1 = &color_palette[ i, 0 ]  # Pointer to the current palette color
             # Convert the current palette color from RGB to HSV
-            hsv2 = struct_rgb_to_hsv(p1[ 0 ], (p1 + 1)[ 0 ], (p1 + 2)[ 0 ])
+            hsv2 = struct_rgb_to_hsv(p1[0], p1[1], p1[2])
 
             # Calculate the HSV distance between target_color and the current palette color
-            current_value = <float> color_dist_hsv(hsv1, hsv2)
+            current_value = <float> squared_hsv_distance(hsv1, hsv2)
 
             # If the current distance is smaller than the previous smallest, update
-            if current_value < min_value:
-                min_value = current_value  # Update the minimum distance
+            if current_value < max_value:
+                max_value = current_value  # Update the minimum distance
                 min_index = i  # Update the index of the closest color
 
         # Return the RGB values of the closest color, scaled to [0..255] and rounded
@@ -1666,6 +2569,8 @@ cdef (unsigned char, unsigned char, unsigned char) closest_hsv_color(
 
 
 
+# todo pass pointer for variable and modify inplace
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1674,7 +2579,10 @@ cdef (unsigned char, unsigned char, unsigned char) closest_hsv_color(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef (unsigned char, unsigned char, unsigned char) test_color_diff_hsl(
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef inline (unsigned char, unsigned char, unsigned char) test_color_diff_hsl(
         list rgb__,
         palette_):
     """
@@ -1711,6 +2619,8 @@ cpdef (unsigned char, unsigned char, unsigned char) test_color_diff_hsl(
     return closest_hsl_color(rgb_, palette_, l)
 
 
+# todo pass pointer for variable and modify inplace
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1719,7 +2629,10 @@ cpdef (unsigned char, unsigned char, unsigned char) test_color_diff_hsl(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cdef (unsigned char, unsigned char, unsigned char) closest_hsl_color(
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cdef inline (unsigned char, unsigned char, unsigned char) closest_hsl_color(
         const rgb target_color,
         const float [:, :] color_palette,
         const Py_ssize_t palette_size):
@@ -1795,7 +2708,7 @@ cdef (unsigned char, unsigned char, unsigned char) closest_hsl_color(
 
     cdef:
         hsl hsl1, hsl2
-        float min_value, current_value = 0
+        float max_value, current_value = 0
         int min_index = 0, i
 
     with nogil:
@@ -1804,7 +2717,7 @@ cdef (unsigned char, unsigned char, unsigned char) closest_hsl_color(
         hsl1 = struct_rgb_to_hsl(<float>target_color.r, <float>target_color.g, <float>target_color.b)
 
         # Set initial minimum difference to a large value (max possible RGB distance)
-        min_value = <float> (255 ** 2 + 255 ** 2 + 255 ** 2)
+        max_value = <float> (255 ** 2 + 255 ** 2 + 255 ** 2)
 
         for i in range(palette_size):
 
@@ -1813,11 +2726,11 @@ cdef (unsigned char, unsigned char, unsigned char) closest_hsl_color(
             hsl2 = struct_rgb_to_hsl(p1[ 0 ], (p1 + 1)[ 0 ], (p1 + 2)[ 0 ])
 
             # Calculate the HSL distance between target_color and the current palette color
-            current_value = <float> color_dist_hsl(hsl1, hsl2)
+            current_value = <float> squared_hsl_distance(hsl1, hsl2)
 
             # If the current distance is smaller than the previous smallest, update
-            if current_value < min_value:
-                min_value = current_value  # Update the minimum distance
+            if current_value < max_value:
+                max_value = current_value  # Update the minimum distance
                 min_index = i  # Update the index of the closest color
 
         # Return the RGB values of the closest color, scaled to [0..255] and rounded
@@ -1828,6 +2741,8 @@ cdef (unsigned char, unsigned char, unsigned char) closest_hsl_color(
 
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1836,143 +2751,149 @@ cdef (unsigned char, unsigned char, unsigned char) closest_hsl_color(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef _test_close_color(list rgb__, palette_):
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef inline test_closest_color_rgb(list color_rgb, palette_rgb):
     """
-    TEST ONLY
-    """
-    cdef rgb rgb_
-    rgb_.r = <float>rgb__[0]/<float>255.0
-    rgb_.g = <float>rgb__[1]/<float>255.0
-    rgb_.b = <float>rgb__[2]/<float>255.0
-    cdef Py_ssize_t l = len(palette_)
-    return close_color(rgb_, palette_, l)
+    TEST FUNCTION (DEBUG ONLY)
 
-# todo check
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cdef rgb close_color(
-        rgb colors,
-        float [:, :] palette_,
-        Py_ssize_t w) nogil:
-    """
-    Finds the closest matching color from a given palette.
+    Finds the closest color in an RGB palette using `closest_color_rgb`.
 
-    This function iterates over a **2D color palette** containing RGB values 
-    (shape: `(w, 3)`, type: `float32`). The palette is **not normalized** and 
-    contains values in the range **[0, 255]**.  
+    This function is intended for testing and validating the RGB-based
+    nearest-color implementation.
 
-    During iteration, the given color is compared with each palette entry.  
-    The input color (`colors`) is replaced with the **closest matching RGB value** 
-    found in the palette.  
+    It does not perform any preprocessing or optimization and should
+    not be used in performance-critical code.
 
-    **Note:**  
-    - This algorithm assumes the palette contains **unique RGB values**.  
-    - If the palette has **duplicate colors**, the function will select the first 
-      match based on the **sum of RGB component differences**.  
-
-    Parameters:
+    Parameters
     ----------
-    colors : struct RGB  
-        A struct representing the RGB color to be matched.  
-    palette_ : numpy.ndarray (float32)  
-        A 2D array of shape `(w, 3)`, containing RGB color values in the range **[0, 255]**.  
-    w : int  
-        The number of colors in the palette.  
+    color_rgb : list
+        Input RGB color as [R, G, B] in the range [0–255].
+    palette_rgb : array-like (Nx3)
+        RGB palette to search from.
 
-    Returns:
+    Returns
     -------
-    rgb  
-        A struct containing the **closest matching RGB values** from the palette.  
+    rgb
+        Closest matching palette color in RGB space.
     """
 
+    cdef rgb rgb_color
+
+    # Convert Python list into C RGB struct
+    rgb_color.r = <float>color_rgb[0]
+    rgb_color.g = <float>color_rgb[1]
+    rgb_color.b = <float>color_rgb[2]
+
+    # Call optimized RGB nearest-color search
+    return closest_color_rgb(rgb_color, palette_rgb)
+
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline rgb closest_color_rgb(
+        const rgb rgb_colors,
+        float[:, ::1] palette_rgb,
+) nogil:
+    """
+    Find the closest color in a palette using a weighted RGB distance.
+
+    This function computes the squared distance between an input color and
+    each color in the palette using a perceptually weighted RGB metric:
+
+        distance = 0.3 * ΔR² + 0.59 * ΔG² + 0.11 * ΔB²
+
+    The weights approximate human sensitivity (green > red > blue).
+
+    Parameters
+    ----------
+    rgb_colors : rgb
+        Input color (expected in the same scale as palette, typically 0–255).
+    palette_rgb : float[:, ::1]
+        2D array of shape (N, 3) containing palette colors (R, G, B).
+        Must be C-contiguous along rows.
+
+    Returns
+    -------
+    rgb
+        The closest color from the palette.
+
+    Notes
+    -----
+    - Runs in O(N) time (linear scan).
+    - Uses squared distance (no sqrt for performance).
+    - Assumes palette and input are in the same color space and scale.
+    - Safe for nogil execution.
+    """
 
     cdef:
         int i
-        float * tmp_v = <float *> malloc(w * sizeof(float))
-        rgb rgb_
-        float v_min,
-        unsigned int s1 = 0
-        unsigned int s2 = 0
+        rgb best_rgb                # output color
+        float v_min = 65025.0      # current minimum distance (max possible ≈ 255²)
+        float* color_index = NULL  # pointer to best palette color (IMPORTANT: initialized)
+        Py_ssize_t w = len(palette_rgb)
 
+        # Input color components (local copies for speed)
+        float red = rgb_colors.r
+        float green = rgb_colors.g
+        float blue = rgb_colors.b
 
-    # Iterate over the palette colors an calculate the
-    # distance between both colors (palette and current_ pixels RGB colors),
-    # Place the difference into an 1d buffer.
-    for i in prange(w, schedule=SCHEDULE, num_threads=THREADS):
-        tmp_v[ i ] =\
-           (colors.r - <float>palette_[ i, 0 ]) ** 2 + \
-           (colors.g - <float>palette_[ i, 1 ]) ** 2 + \
-           (colors.b - <float>palette_[ i, 2 ]) ** 2
+        float* p1                  # pointer to current palette color
+        float RGB_weighted         # computed distance
 
-    # Find the min value from 1D buffer tmp_v,
-    # The min value is the closest color to the pixel value
-    # !!!! The array is run through from the right to the left !!!!
-    # This method does not check for multiple solutions as two values
-    # in the array can be identical. The value returned will always be the first
-    # minimal value encounter within the array.
-    # All values from the array are by default rounded (no significant
-    # decimal point values).
-    v_min = <float> min_f(tmp_v, w)
+        # channel differences
+        float dr, dg, db
 
-    # Run through the 1D buffer to find the color and
-    # the index value
+    # Iterate over all palette colors
     for i in range(w):
-        if v_min == tmp_v[i]:
-            if s1 == 0:
-                s1 = i
-            else:
-                s2 = i
-                break
 
-    cdef:
-        hsv color0_hsv
-        hsv hsv1
-        hsv hsv2
+        # Pointer to the i-th palette color (R, G, B)
+        p1 = &palette_rgb[i, 0]
 
-    # at lease two solution
-    if s1!= 0 and s2!= 0:
+        # Compute channel differences
+        dr = red - p1[0]
+        dg = green - p1[1]
+        db = blue - p1[2]
 
-        color0_hsv = struct_rgb_to_hsv(
-            colors.r/<float>255.0,
-            colors.g/<float>255.0,
-            colors.b/<float>255.0)
+        # Weighted squared RGB distance
+        RGB_weighted = \
+            0.3 * dr * dr + \
+            0.59 * dg * dg + \
+            0.11 * db * db
 
-        hsv1 = struct_rgb_to_hsv(
-            palette_[ s1, 0 ]/<float>255.0,
-            palette_[ s1, 1 ]/<float>255.0,
-            palette_[ s1, 2 ]/<float>255.0)
+        # Keep track of the minimum distance found so far
+        if RGB_weighted < v_min:
+            v_min = RGB_weighted
+            color_index = p1
 
-        hsv2 = struct_rgb_to_hsv(
-            palette_[ s2, 0 ]/<float>255.0,
-            palette_[ s2, 1 ]/<float>255.0,
-            palette_[ s2, 2 ]/<float>255.0)
+    # Safety check (in case palette is empty)
+    if color_index == NULL:
+        return rgb_colors
 
+    # Assign best matching color
+    best_rgb.r = color_index[0]
+    best_rgb.g = color_index[1]
+    best_rgb.b = color_index[2]
 
-        if (color0_hsv.h - hsv1.h) ** 2 <  (color0_hsv.h - hsv2.h) ** 2:
-            i = s1
-        else:
-            i = s2
-    else:
-        i = s1
-
-    rgb_.r = palette_[ i, 0 ]
-    rgb_.g = palette_[ i, 1 ]
-    rgb_.b = palette_[ i, 2 ]
-
-    free(tmp_v)
-
-    return rgb_
+    return best_rgb
 
 
 
-
-# todo check
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -1981,7 +2902,311 @@ cdef rgb close_color(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cdef rgb use_palette(
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef inline test_closest_color_lab(list color_rgb, palette_rgb):
+    """
+    TEST FUNCTION (DEBUG / VALIDATION ONLY)
+
+    Converts an RGB input color and an RGB palette into CIELAB space,
+    then finds the closest palette color using `closest_color_lab`.
+
+    This function is intended only for testing correctness of the Lab
+    pipeline and comparing results against RGB-based matching.
+
+    Warning
+    -------
+    This function is not optimized for production use.
+    It allocates memory and converts the entire palette to Lab on every call.
+
+    Parameters
+    ----------
+    color_rgb : list
+        Input RGB color as [R, G, B] in the range [0–255].
+    palette_rgb : array-like (Nx3)
+        RGB palette to search from.
+
+    Returns
+    -------
+    rgb
+        Closest matching color from the palette (RGB space).
+    """
+
+    cdef rgb rgb_color
+
+    # Convert Python input list into C RGB struct
+    rgb_color.r = <float>color_rgb[0]
+    rgb_color.g = <float>color_rgb[1]
+    rgb_color.b = <float>color_rgb[2]
+
+    cdef Py_ssize_t length = len(palette_rgb)
+    cdef int i
+
+    # Allocate temporary Lab palette for testing purposes
+    cdef float[:, ::1] palette_lab = numpy.empty(
+        (length, 3),
+        order='C',
+        dtype=numpy.float32
+    )
+
+    # Convert each palette RGB color into Lab space
+    for i in range(length):
+        rgb_to_lab(
+            palette_rgb[i, 0],
+            palette_rgb[i, 1],
+            palette_rgb[i, 2],
+            &palette_lab[i, 0],
+            &palette_lab[i, 1],
+            &palette_lab[i, 2],
+        )
+
+    # Compute closest color using Lab distance
+    return closest_color_lab(rgb_color, palette_rgb, palette_lab)
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline void rgb_to_lab(
+        float R, float G, float B,
+        float* L, float* a, float* b
+) nogil:
+    """
+    Convert an RGB color (0–255, sRGB) to CIELAB (D65).
+
+    This function performs a full color space conversion:
+        sRGB → linear RGB → XYZ → Lab
+
+    It is designed to be used in performance-critical contexts where
+    colors must be compared in a perceptually uniform space.
+
+    ⚠️ Intended usage
+    ----------------
+    This function is specifically intended to be used together with
+    `closest_color_lab`, where:
+        - The input color is converted once to Lab
+        - A palette is precomputed in Lab space
+        - Distance comparisons are performed in Lab
+
+    Parameters
+    ----------
+    R, G, B : float
+        Input RGB components in the range [0, 255] (sRGB space).
+    L, a, b : float*
+        Output pointers for Lab components:
+            L → lightness   [0, 100]
+            a → green–red   (~[-128, 127])
+            b → blue–yellow (~[-128, 127])
+
+    Notes
+    -----
+    - Uses D65 reference white.
+    - Assumes standard sRGB gamma correction.
+    - Avoid calling this inside tight loops over large palettes;
+      instead, precompute palette values in Lab.
+    - Safe for nogil execution.
+    """
+
+    # Normalize RGB values to [0, 1]
+    cdef float r = R / <float>255.0
+    cdef float g = G / <float>255.0
+    cdef float b_ = B / <float>255.0
+
+    # ---------------------------------------------------------
+    # sRGB → linear RGB (remove gamma correction)
+    # ---------------------------------------------------------
+    # This step converts from nonlinear sRGB to linear light space
+
+    if r > <float>0.04045:
+        r = ((r + <float>0.055) / <float>1.055) ** <float>2.4
+    else:
+        r /= <float>12.92
+
+    if g > <float>0.04045:
+        g = ((g + <float>0.055) / <float>1.055) ** <float>2.4
+    else:
+        g /= <float>12.92
+
+    if b_ > <float>0.04045:
+        b_ = ((b_ + <float>0.055) / <float>1.055) ** <float>2.4
+    else:
+        b_ /= <float>12.92
+
+    # ---------------------------------------------------------
+    # linear RGB → XYZ (using sRGB color space matrix)
+    # ---------------------------------------------------------
+    # These coefficients correspond to the D65 standard illuminant
+
+    cdef float X = r * <float>0.4124 + g * <float>0.3576 + b_ * <float>0.1805
+    cdef float Y = r * <float>0.2126 + g * <float>0.7152 + b_ * <float>0.0722
+    cdef float Z = r * <float>0.0193 + g * <float>0.1192 + b_ * <float>0.9505
+
+    # ---------------------------------------------------------
+    # Normalize XYZ by D65 reference white
+    # ---------------------------------------------------------
+    X /= <float>0.95047
+    Y /= <float>1.00000
+    Z /= <float>1.08883
+
+    # ---------------------------------------------------------
+    # XYZ → Lab
+    # ---------------------------------------------------------
+    # Apply nonlinear transformation (cube root or linear approx)
+
+    cdef float fx, fy, fz
+
+    if X > <float>0.008856:
+        fx = X ** (<float>1.0 / <float>3.0)
+    else:
+        fx = <float>7.787 * X + <float>16.0 / <float>116.0
+
+    if Y > <float>0.008856:
+        fy = Y ** (<float>1.0 / <float>3.0)
+    else:
+        fy = <float>7.787 * Y + <float>16.0 / <float>116.0
+
+    if Z > <float>0.008856:
+        fz = Z ** (<float>1.0 / <float>3.0)
+    else:
+        fz = <float>7.787 * Z + <float>16.0 / <float>116.0
+
+    # Final Lab components
+    L[0] = <float>116.0 * fy - <float>16.0
+    a[0] = <float>500.0 * (fx - fy)
+    b[0] = <float>200.0 * (fy - fz)
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline rgb closest_color_lab(
+        const rgb rgb_colors,
+        float[:, ::1] palette_rgb,   # original RGB palette
+        float[:, ::1] palette_lab    # precomputed Lab palette
+) nogil:
+    """
+    Find the closest color in a palette using CIELAB distance.
+
+    This function compares an input color to a palette using Euclidean
+    distance in Lab space:
+
+        distance = ΔL² + Δa² + Δb²
+
+    This provides much better perceptual accuracy than RGB distance.
+
+    Parameters
+    ----------
+    rgb_colors : rgb
+        Input color (0–255 RGB).
+    palette_rgb : float[:, ::1]
+        Original palette (Nx3 RGB, used for output).
+    palette_lab : float[:, ::1]
+        Precomputed palette in Lab space (Nx3).
+
+    Returns
+    -------
+    rgb
+        Closest palette color (RGB).
+
+    Notes
+    -----
+    - Palette must be precomputed in Lab for performance.
+    - Runs in O(N).
+    - More perceptually accurate than RGB matching.
+    - Safe for nogil execution.
+    """
+
+    cdef:
+        int i
+        rgb best_rgb
+        Py_ssize_t w = len(palette_lab)
+
+        float v_min
+        float* best_ptr
+
+        # Input color in Lab
+        float L0, a0, b0
+
+        # Loop variables
+        float* p_lab
+        float* p_rgb
+        float dL, da, db
+        float dist
+
+    # Safety: empty palette
+    if w == 0:
+        return rgb_colors
+
+    # Initialize with first palette color (avoids NULL checks)
+    best_ptr = &palette_rgb[0, 0]
+    v_min = 1e30
+
+    # Convert input color once
+    rgb_to_lab(rgb_colors.r, rgb_colors.g, rgb_colors.b, &L0, &a0, &b0)
+
+    for i in range(w):
+
+        p_lab = &palette_lab[i, 0]
+        p_rgb = &palette_rgb[i, 0]
+
+        # Lab distance
+        dL = L0 - p_lab[0]
+        da = a0 - p_lab[1]
+        db = b0 - p_lab[2]
+
+        dist = dL*dL + da*da + db*db
+
+        if dist < v_min:
+            v_min = dist
+            best_ptr = p_rgb
+
+    best_rgb.r = best_ptr[0]
+    best_rgb.g = best_ptr[1]
+    best_rgb.b = best_ptr[2]
+
+    return best_rgb
+
+
+
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline rgb use_palette(
         rgb colors,
         float [:, :] palette_,
         Py_ssize_t w) nogil:
@@ -2061,6 +3286,8 @@ cdef rgb use_palette(
 
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -2069,48 +3296,77 @@ cdef rgb use_palette(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef object scroll_surface_24bit(surface, const short int dx, const short int dy):
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cpdef inline object scroll_surface(surface, const short int dx, const short int dy):
+
     """
-    Scroll a 24-bit or 32-bit Pygame surface horizontally and/or vertically.
+    Return a new surface with a cyclic (wrap-around) shift applied.
 
-    This function creates and returns a new surface 24-bit 
-    with the pixel data shifted according to the specified `dx` and `dy` values. 
-    Pixels that are shifted out of bounds will wrap around to the opposite side.
+    This function shifts the pixel data of a pygame Surface horizontally (`dx`)
+    and/or vertically (`dy`). Pixels that move beyond the image boundaries
+    reappear on the opposite side (toroidal wrapping).
 
-    :param surface: 
-        A Pygame `Surface` object in 24-bit or 32-bit format. 
+    ✅ Supported formats:
+    - 24-bit RGB surfaces (3 bytes per pixel)
+    - 32-bit surfaces with per-pixel alpha (4 bytes per pixel)
 
-    :param dx: 
-        The number of pixels to scroll horizontally. 
-        - A positive `dx` shifts the surface to the right.
-        - A negative `dx` shifts the surface to the left.
+    The function automatically adapts to the surface format and preserves
+    all pixel data, including the alpha channel when present.
 
-    :param dy: 
-        The number of pixels to scroll vertically.
-        - A positive `dy` shifts the surface downward.
-        - A negative `dy` shifts the surface upward.
+    Parameters
+    ----------
+    surface : pygame.Surface
+        Input surface in either:
+        - 24-bit RGB format, or
+        - 32-bit format with per-pixel alpha
 
-    :return: 
-        A new 24-bit Pygame `Surface` object with the applied scroll effect.
-        
-    :raises TypeError: 
-        If `surface` is not a pygame.Surface object.
-        
-    **Example Usage**:
-    ```python
-    new_surface = scroll_surface_24bit(original_surface, dx=10, dy=-5)
-    ```
-    This shifts the surface 10 pixels to the right and 5 pixels upward.
-    
+    dx : int
+        Horizontal shift in pixels:
+        - Positive values shift right
+        - Negative values shift left
+
+    dy : int
+        Vertical shift in pixels:
+        - Positive values shift down
+        - Negative values shift up
+
+    Returns
+    -------
+    pygame.Surface
+        A new surface containing the shifted image.
+        - 24-bit input → 24-bit output
+        - 32-bit input → 32-bit output (alpha preserved)
+
+    Raises
+    ------
+    TypeError
+        If `surface` is not a pygame.Surface instance.
+
+    Notes
+    -----
+    - This function performs a full buffer copy (not in-place).
+    - It is optimized using low-level memory operations (`memcpy`).
+    - Much faster than pixel-by-pixel Python approaches.
+
+    Examples
+    --------
+    >>> shifted = scroll_surface(surface, dx=10, dy=-5)
+    Shift the image 10 pixels right and 5 pixels up.
     """
 
     # Validate that the input is a pygame Surface
     if not isinstance(surface, pygame.Surface):
         raise TypeError(f"surface must be a pygame.Surface (got {type(surface)})")
 
-    return scroll_surface_24bit_c(surface, dx, dy)
+    return scroll_surface_c(surface, dx, dy, surface.get_height(), surface.get_width())
 
 
+
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -2119,132 +3375,132 @@ cpdef object scroll_surface_24bit(surface, const short int dx, const short int d
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cdef scroll_surface_24bit_c(surface, const short int dx, const short int dy):
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cdef inline object scroll_surface_c(
+    surface,
+    const short int dx,
+    const short int dy,
+    const Py_ssize_t h,
+    const Py_ssize_t w
+):
 
     """
-    Scroll a 24-bit pygame surface horizontally and/or vertically.
+    Low-level implementation of cyclic (wrap-around) surface scrolling.
 
-    This function creates and returns a new surface by shifting the pixel data of 
-    the input surface (`surface`) based on the specified horizontal (`dx`) and 
-    vertical (`dy`) displacement. The scrolling is done in a toroidal (wrap-around) 
-    manner, meaning pixels that move off one edge reappear on the opposite edge.
+    This function performs a high-performance toroidal shift of a surface's
+    pixel buffer using direct memory access and manual byte manipulation.
 
-    :param surface: 
-        A pygame.Surface object in 24-bit or 32-bit format (compatible with pixel access).
-        
-    :param dx: 
-        Horizontal scroll amount. Positive values move the surface to the right, 
-        and negative values move it to the left.
-        
-    :param dy: 
-        Vertical scroll amount. Positive values move the surface downward, 
-        and negative values move it upward.
-        
-    :return: 
-        A new pygame Surface with the pixels shifted accordingly.
-        
-    :raises ValueError: 
-        If `surface` has an incompatible pixel format.
-        
-    ** example ** 
-    ```python
-    
-    image_surface = scroll_surface_24bit(image_surface, 0, 1)
-    ```
-    
+    ✅ Supported formats:
+    - 24-bit (RGB, 3 bytes per pixel)
+    - 32-bit (RGBA/BGRA, 4 bytes per pixel with per-pixel alpha)
+
+    The implementation dynamically adapts using `surface.get_bytesize()`,
+    ensuring correct handling of both formats and preserving alpha data.
+
+    Parameters
+    ----------
+    surface : object
+        Source surface exposing a contiguous pixel buffer via `get_buffer()`.
+    dx : int
+        Horizontal shift in pixels (positive = right, negative = left).
+    dy : int
+        Vertical shift in pixels (positive = down, negative = up).
+    h : Py_ssize_t
+        Image height (number of rows).
+    w : Py_ssize_t
+        Image width (number of columns).
+
+    Returns
+    -------
+    object
+        A new surface reconstructed from the shifted buffer:
+        - BGR format for 24-bit input
+        - BGRA format for 32-bit input
+
+    Implementation Details
+    ----------------------
+    - Uses raw byte buffer access (`unsigned char[::1]`)
+    - Copies `byte_size` bytes per pixel (3 or 4)
+    - Performs horizontal shifts via byte offsets (`dx * byte_size`)
+    - Uses `memcpy` for efficient block transfers
+    - Applies vertical wrapping via row index remapping
+    - Parallelized with `prange`
+    - Executes without the GIL
+
+    Notes
+    -----
+    - Assumes a contiguous buffer with no row padding.
+    - No safety checks are performed for maximum performance.
+    - Output buffer is newly allocated and tightly packed.
+    - Alpha channel (if present) is preserved automatically.
+
     """
 
-    cdef:
-        Py_ssize_t w, h, dim  # Surface dimensions
-        unsigned char [:, :, :] rgb_array  # Memoryview for pixel access
-
-    try:
-        # Get a pixel memory view in 24-bit format ('3' means RGB with 3 bytes per pixel)
-        rgb_array = surface.get_view('3')
-    except (ValueError, pygame.error):
-        raise ValueError("Incompatible pixel format. Expected a 24-bit or 32-bit format.")
-
-    try:
-        # Extract width, height, and color depth from the array shape
-        w, h, dim = (<object> rgb_array).shape[:3]
-    except (ValueError, pygame.error):
-        raise ValueError("Array shape not compatible with expected surface dimensions.")
+    cdef short int byte_size = surface.get_bytesize()
 
     cdef:
-        int i=0, j=0, ii=0, jj=0  # Loop variables
-        unsigned char [:, :, ::1] new_array = numpy.empty((h, w, 3), dtype=numpy.uint8)
+        Py_ssize_t x, y                  # Loop indices (x unused, y for rows)
+        Py_ssize_t dst_y                 # Destination row index after vertical shift
+        unsigned int row_bytes = w * byte_size     # Number of bytes per row (3 bytes per pixel)
+        int dx_bytes = dx * byte_size            # Horizontal shift in bytes
+        Py_ssize_t split = row_bytes - dx_bytes  # Split point for wrap-around copy
+        unsigned char[ ::1 ] new_array = numpy.empty((h * row_bytes), order='C', dtype=numpy.uint8)
+        unsigned char[ ::1 ] rgb_array = surface.get_buffer()  # Source buffer
+        Py_ssize_t adx_bytes             # Absolute value of dx_bytes for left shift
 
-    # If no scrolling is required, return the original surface
-    if dx == 0 and dy == 0:
-        return surface
+    cdef unsigned char * src            # Pointer to source row
+    cdef unsigned char * dst            # Pointer to destination row
 
-    # Use OpenMP for parallelized pixel shifting
     with nogil:
+        # Parallel loop over rows
+        for y in prange(h, schedule=SCHEDULE, num_threads=THREADS):
 
-        # Case 1: Scrolling in both horizontal (dx) and vertical (dy) directions
-        if dx != 0 and dy != 0:
-            for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
-                for i in range(w):
-                    ii = i + dx
-                    jj = j + dy
+            # Compute wrapped vertical destination index
+            dst_y = y + dy
 
-                    # Wrap around horizontally
-                    if ii >= w:
-                        ii = ii - w
-                    elif ii < 0:
-                        ii = ii + w
+            if dst_y >= h:
+                dst_y = dst_y - h
+            elif dst_y < 0:
+                dst_y = dst_y + h
 
-                    # Wrap around vertically
-                    if jj >= h:
-                        jj = jj - h
-                    elif jj < 0:
-                        jj = jj + h
+            # Get pointers to source and destination rows
+            src = &rgb_array[y * row_bytes]
+            dst = &new_array[dst_y * row_bytes]
 
-                    # Copy pixel data from the old position to the new position
-                    new_array[jj, ii, 0] = rgb_array[i, j, 0]
-                    new_array[jj, ii, 1] = rgb_array[i, j, 1]
-                    new_array[jj, ii, 2] = rgb_array[i, j, 2]
+            if dx == 0:
+                # Fast path: no horizontal shift, just copy entire row
+                memcpy(dst, src, row_bytes)
+                continue
 
-        # Case 2: Scrolling only horizontally
-        elif dx != 0:
-            for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
-                for i in range(w):
-                    ii = i + dx
+            # Recompute byte shift (redundant but ensures correctness if dx changed)
+            dx_bytes = dx * byte_size
+            split = row_bytes - dx_bytes
 
-                    # Wrap around horizontally
-                    if ii >= w:
-                        ii = ii - w
-                    elif ii < 0:
-                        ii = ii + w
+            if dx_bytes > 0:
+                # Right shift:
+                # Copy left part of source to shifted position
+                memcpy(dst + dx_bytes, src, split)
+                # Wrap-around: copy rightmost part to beginning
+                memcpy(dst, src + split, dx_bytes)
+                continue
 
-                    # Copy pixel data for horizontal shift
-                    new_array[j, ii, 0] = rgb_array[i, j, 0]
-                    new_array[j, ii, 1] = rgb_array[i, j, 1]
-                    new_array[j, ii, 2] = rgb_array[i, j, 2]
+            # Left shift (dx_bytes < 0)
+            adx_bytes = -dx_bytes
 
-        # Case 3: Scrolling only vertically
-        elif dy != 0:
-            for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
-                for i in range(w):
-                    jj = j + dy
+            # Copy right part of source to beginning
+            memcpy(dst, src + adx_bytes, split)
+            # Wrap-around: copy leftmost part to end
+            memcpy(dst + split, src, adx_bytes)
 
-                    # Wrap around vertically
-                    if jj >= h:
-                        jj = jj - h
-                    elif jj < 0:
-                        jj = jj + h
 
-                    # Copy pixel data for vertical shift
-                    new_array[jj, i, 0] = rgb_array[i, j, 0]
-                    new_array[jj, i, 1] = rgb_array[i, j, 1]
-                    new_array[jj, i, 2] = rgb_array[i, j, 2]
-
-    # Return a new pygame Surface with the updated pixel data
-    return frombuffer(new_array, (w, h), 'RGB')
+    return frombuffer(new_array, (w, h), 'BGR' if byte_size == 3 else 'BGRA')
 
 
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -2253,46 +3509,271 @@ cdef scroll_surface_24bit_c(surface, const short int dx, const short int dy):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef void scroll24_inplace(surface, const short int dx, const short int dy):
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef inline unsigned char[::1] scroll_buffer(
+    unsigned char[::1] src_buffer,
+    const short int dx,
+    const short int dy,
+    const Py_ssize_t h,
+    const Py_ssize_t w,
+    const short int byte_size
+):
+    """
+    Public wrapper for buffer-based cyclic scrolling.
+
+    This function provides a Python-accessible interface to the optimized
+    low-level implementation (`scroll_buffer_c`).
+
+    It performs a toroidal (wrap-around) shift of a raw pixel buffer.
+
+    Parameters
+    ----------
+    src_buffer : unsigned char[::1]
+        Input contiguous buffer of size (h * w * byte_size).
+    dx : int
+        Horizontal shift in pixels (positive = right, negative = left).
+    dy : int
+        Vertical shift in pixels (positive = down, negative = up).
+    h : Py_ssize_t
+        Image height (rows).
+    w : Py_ssize_t
+        Image width (columns).
+    byte_size : short int
+        Bytes per pixel (3 for RGB, 4 for RGBA with per-pixel alpha).
+
+    Returns
+    -------
+    unsigned char[::1]
+        A newly allocated buffer containing the shifted image.
+
+    Notes
+    -----
+    - This function performs no validation for performance reasons.
+    - The buffer must be tightly packed (no padding between rows).
+    - Delegates all heavy work to `scroll_buffer_c`.
+    """
+
+    # Direct call to optimized C-level implementation
+    return scroll_buffer_c(
+        src_buffer,
+        dx,
+        dy,
+        h,
+        w,
+        byte_size
+    )
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cdef inline unsigned char[::1] scroll_buffer_c(
+    unsigned char[::1] src_buffer,
+    const short int dx,
+    const short int dy,
+    const Py_ssize_t h,
+    const Py_ssize_t w,
+    const short int byte_size
+):
+    """
+    Low-level implementation of cyclic (wrap-around) scrolling on a raw pixel buffer.
+
+    This function performs a high-performance toroidal shift directly on a
+    contiguous byte buffer representing an image.
+
+    ✅ Supported formats:
+    - 24-bit (RGB, 3 bytes per pixel)
+    - 32-bit (RGBA/BGRA, 4 bytes per pixel with per-pixel alpha)
+
+    Parameters
+    ----------
+    src_buffer : unsigned char[::1]
+        Contiguous 1D buffer of size (h * w * byte_size).
+    dx : int
+        Horizontal shift in pixels (positive = right, negative = left).
+    dy : int
+        Vertical shift in pixels (positive = down, negative = up).
+    h : Py_ssize_t
+        Image height (rows).
+    w : Py_ssize_t
+        Image width (columns).
+    byte_size : short int
+        Number of bytes per pixel (3 or 4).
+
+    Returns
+    -------
+    unsigned char[::1]
+        New buffer containing the shifted image (same layout as input).
+
+    Notes
+    -----
+    - Buffer must be C-contiguous and tightly packed (no row padding).
+    - No validation is performed for maximum performance.
+    - Alpha channel (if present) is preserved automatically.
+    - Output buffer is newly allocated.
+    - Parallelized over rows using `prange`.
+    """
+
+    cdef:
+        Py_ssize_t y, dst_y
+
+        # Total number of bytes per row (width * bytes per pixel)
+        Py_ssize_t row_bytes = w * byte_size
+
+        # Horizontal shift expressed in bytes
+        int dx_bytes = dx * byte_size
+
+        # Split point used for wrap-around copies
+        Py_ssize_t split = row_bytes - dx_bytes
+
+        # Allocate destination buffer (contiguous, 1D)
+        unsigned char[::1] dst_buffer = numpy.empty(h * row_bytes, dtype=numpy.uint8)
+
+        # Absolute value of dx_bytes (used for left shift)
+        Py_ssize_t adx_bytes
+
+    cdef unsigned char *src   # Pointer to current source row
+    cdef unsigned char *dst   # Pointer to destination row
+
+    with nogil:
+        # Parallel loop over rows
+        for y in prange(h, schedule=SCHEDULE, num_threads=THREADS):
+
+            # Compute wrapped vertical destination index
+            dst_y = y + dy
+
+            if dst_y >= h:
+                dst_y = dst_y - h
+            elif dst_y < 0:
+                dst_y = dst_y + h
+
+            # Compute pointers to source and destination rows
+            src = &src_buffer[y * row_bytes]
+            dst = &dst_buffer[dst_y * row_bytes]
+
+            # Fast path: no horizontal shift → copy entire row
+            if dx == 0:
+                memcpy(dst, src, row_bytes)
+                continue
+
+            # Recompute byte shift (safe if dx changes externally)
+            dx_bytes = dx * byte_size
+            split = row_bytes - dx_bytes
+
+            if dx_bytes > 0:
+                # Right shift:
+                # 1. Move left part of row to the right
+                memcpy(dst + dx_bytes, src, split)
+                # 2. Wrap rightmost pixels to the beginning
+                memcpy(dst, src + split, dx_bytes)
+                continue
+
+            # Left shift (dx_bytes < 0)
+            adx_bytes = -dx_bytes
+
+            # 1. Move right part of row to the beginning
+            memcpy(dst, src + adx_bytes, split)
+            # 2. Wrap leftmost pixels to the end
+            memcpy(dst + split, src, adx_bytes)
+
+    return dst_buffer
+
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cpdef inline void scroll_inplace(surface, const short int dx, const short int dy):
 
     """
-    Scroll a 24-bit pygame surface horizontally and/or vertically in place. **in-place**.
+    In-place cyclic scrolling of a pygame Surface (24-bit and 32-bit supported).
 
-    This function modifies the given surface directly by shifting its pixel data 
-    based on the specified horizontal (`dx`) and vertical (`dy`) displacement. 
-    The scrolling wraps around, meaning pixels that move off one edge reappear 
-    on the opposite edge.
+    This function shifts the pixel data of a pygame Surface horizontally (`dx`)
+    and/or vertically (`dy`) using wrap-around (toroidal) semantics.
 
-    :param surface: 
-        A pygame.Surface object in 24-bit or 32-bit format (compatible with pixel access).
-        
-    :param dx: 
-        Horizontal scroll amount. Positive values move pixels to the right, 
-        and negative values move them to the left.
-        
-    :param dy: 
-        Vertical scroll amount. Positive values move pixels downward, 
-        and negative values move them upward.
-        
-    :return: 
-        None (modifies the surface in place).
-        
-    :raises TypeError: 
-        If `surface` is not a pygame.Surface object.
-    
-    **Example**
-    
+    Pixels that move beyond one edge of the surface reappear on the opposite edge.
+    The operation is performed **in-place**, directly modifying the original surface.
+
+    ✅ Supported formats:
+    - 24-bit RGB surfaces (3 bytes per pixel)
+    - 32-bit surfaces with per-pixel alpha (4 bytes per pixel)
+
+    Support for both formats is achieved by dynamically using the surface's
+    actual byte size (`get_bytesize()`), ensuring correct memory copying.
+
+    Parameters
+    ----------
+    surface : pygame.Surface
+        A valid pygame Surface in either:
+        - 24-bit RGB format, or
+        - 32-bit format with per-pixel alpha
+
+    dx : short int
+        Horizontal displacement:
+        - dx > 0 → shift left
+        - dx < 0 → shift right
+
+    dy : short int
+        Vertical displacement:
+        - dy > 0 → shift up
+        - dy < 0 → shift down
+
+    Returns
+    -------
+    None
+        The surface is modified in place.
+
+    Raises
+    ------
+    TypeError
+        If `surface` is not a pygame.Surface instance.
+
+    ValueError
+        If the surface does not support a compatible pixel view.
+
+    Notes
+    -----
+    - This function uses direct memory access and performs no Python-level copying.
+    - It is significantly faster than high-level pixel manipulation methods.
+    - The function relies on `surface.get_view('3')` to access pixel data.
+    - For 32-bit surfaces, the alpha channel is preserved during the shift.
+
+    Example
+    -------
     ```python
-    
-    scroll24_inplace(image_surface, 1, 0)
-    ```    
+    scroll_inplace(surface, dx=5, dy=-2)
+    ```
     """
     if not isinstance(surface, pygame.Surface):
         raise TypeError(f"Argument surface must be a pygame surface type got '{type(surface)}'")
 
-    scroll24_inplace_c(surface, dx, dy)
+    scroll_inplace_c(surface, dx, dy)
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -2301,49 +3782,76 @@ cpdef void scroll24_inplace(surface, const short int dx, const short int dy):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cdef void scroll24_inplace_c(surface, const short int dx, const short int dy):
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline void scroll_inplace_c(surface, const short int dx, const short int dy):
     """
-    Scroll a 24-bit surface horizontally and/or vertically **in-place**.
+    Low-level in-place scrolling of a pygame Surface using direct memory access.
 
-    This function modifies the given pygame surface directly, shifting pixel values 
-    according to the provided horizontal (`dx`) and vertical (`dy`) offsets. 
-
-    The scrolling wraps around, meaning pixels shifted beyond the boundary of the 
-    surface will reappear on the opposite side.
-
-    **Parameters:**
-    :param surface: pygame.Surface
-        - A pygame Surface object in **24-bit** or **32-bit** format.
-        
-    :param dx: short int
-        - Horizontal shift amount. 
-        - Negative `dx` moves the image **left**, positive `dx` moves it **right**.
-        
-    :param dy: short int
-        - Vertical shift amount.
-        - Negative `dy` moves the image **up**, positive `dy` moves it **down**.
-
-    **Returns:**
-    :return: void (modifies the surface in-place)
-
-    **Notes:**
-    - If both `dx` and `dy` are zero, no changes are applied.
-    - The function operates without the GIL (`nogil`) to improve performance.
-    - Uses a **manual wrap-around technique** instead of modulo (`%`) for efficiency.
+    This function performs an efficient wrap-around scroll on the surface's pixel
+    buffer by manipulating raw memory via a 3D typed memoryview. It is designed
+    for performance-critical use and runs without the GIL.
     
-    **Example**
+    ✅ Supported formats:
+    - 24-bit RGB surfaces (3 bytes per pixel)
+    - 32-bit surfaces with per-pixel alpha (4 bytes per pixel)
+
+    Parameters
+    ----------
+    surface : pygame.Surface
+        A pygame Surface providing a 3-byte-per-pixel view (RGB layout).
+        The surface must support `get_view('3')`.
+
+    dx : short int
+        Horizontal displacement:
+        - dx > 0 → shift left
+        - dx < 0 → shift right
+
+    dy : short int
+        Vertical displacement:
+        - dy > 0 → shift up
+        - dy < 0 → shift down
+
+    Returns
+    -------
+    void
+        The surface buffer is modified directly.
+
+    Raises
+    ------
+    ValueError
+        If the surface pixel format is incompatible or the buffer cannot be accessed.
+
+    Implementation Details
+    ----------------------
+    - Uses a typed memoryview: `unsigned char[:, :, :]`
+    - Operates on raw pixel pointers (`unsigned char*`)
+    - Copies 3 bytes per pixel via `memcpy` (RGB)
+    - Wrap-around is handled manually (avoids modulo for performance)
+    - Parallelized with `prange` across rows/columns
+    - Runs in `nogil` mode for maximum throughput
+
+    Notes
+    -----
+    - If `dx == 0` and `dy == 0`, the function returns immediately.
+    - The operation is truly in-place: intermediate overwrites may occur,
+      but iteration order is chosen to preserve correctness.
+    - Assumes tightly packed RGB data (no padding per pixel).
+
+    Example
+    -------
     ```python
-    
-    scroll24_inplace_c(image_surface, 1, 1)
-    
+    scroll_inplace_c(surface, dx=2, dy=-1)
     ```
-    
     """
+
 
     cdef int w, h, dim
 
     cdef:
-        unsigned char [:, :, :] rgb_array
+        unsigned char [:, :, : ] rgb_array
 
     try:
         rgb_array = surface.get_view('3')
@@ -2352,12 +3860,20 @@ cdef void scroll24_inplace_c(surface, const short int dx, const short int dy):
             raise ValueError('\nIncompatible pixel format.')
 
     try:
-        w, h, dim = (<object> rgb_array).shape[:3]
+        w, h = rgb_array.shape[:2]
+
     except (ValueError, pygame.error) as e:
         raise ValueError('\nArray shape not compatible.')
 
+    cdef short int byte_size = surface.get_bytesize()
+    cdef short int bit_size = surface.get_bitsize()
+
+    # print(numpy.array(rgb_array).shape, bit_size, byte_size)
+
     cdef:
         int i=0, j=0, ii=0, jj=0
+        unsigned char *p1
+        unsigned char *p2
 
     with nogil:
 
@@ -2371,12 +3887,15 @@ cdef void scroll24_inplace_c(surface, const short int dx, const short int dy):
                     ii = i + dx
                     if ii >= w:
                         ii = ii - w
+
                     elif ii < 0:
                         ii = ii + w
 
-                    rgb_array[i, j, 0] = rgb_array[ii, j, 0]
-                    rgb_array[i, j, 1] = rgb_array[ii, j, 1]
-                    rgb_array[i, j, 2] = rgb_array[ii, j, 2]
+                    p1 = &rgb_array[i, j, 0]
+                    p2 = &rgb_array[ii, j, 0]
+
+                    memcpy(p1, p2, byte_size)
+
 
         else:
             for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
@@ -2388,9 +3907,12 @@ cdef void scroll24_inplace_c(surface, const short int dx, const short int dy):
                     elif ii < 0:
                         ii = ii + w
 
-                    rgb_array[i, j, 0] = rgb_array[ii, j, 0]
-                    rgb_array[i, j, 1] = rgb_array[ii, j, 1]
-                    rgb_array[i, j, 2] = rgb_array[ii, j, 2]
+                    p1 = &rgb_array[ i, j, 0 ]
+                    p2 = &rgb_array[ ii, j, 0 ]
+
+                    memcpy(p1, p2, byte_size)
+
+
         if dy > 0:
             for i in prange(w, schedule=SCHEDULE, num_threads=THREADS):
                 for j in range(h):
@@ -2401,9 +3923,11 @@ cdef void scroll24_inplace_c(surface, const short int dx, const short int dy):
                     elif jj < 0:
                         jj = jj + h
 
-                    rgb_array[i, j, 0] = rgb_array[i, jj, 0]
-                    rgb_array[i, j, 1] = rgb_array[i, jj, 1]
-                    rgb_array[i, j, 2] = rgb_array[i, jj, 2]
+                    p1 = &rgb_array[ i, j, 0 ]
+                    p2 = &rgb_array[ i, jj, 0 ]
+
+                    memcpy(p1, p2, byte_size)
+
 
         else:
             for i in prange(w, schedule=SCHEDULE, num_threads=THREADS):
@@ -2415,11 +3939,12 @@ cdef void scroll24_inplace_c(surface, const short int dx, const short int dy):
                     elif jj < 0:
                         jj = jj + h
 
-                    rgb_array[i, j, 0] = rgb_array[i, jj, 0]
-                    rgb_array[i, j, 1] = rgb_array[i, jj, 1]
-                    rgb_array[i, j, 2] = rgb_array[i, jj, 2]
+                    p1 = &rgb_array[ i, j, 0 ]
+                    p2 = &rgb_array[ i, jj, 0 ]
 
+                    memcpy(p1, p2, byte_size)
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -2428,70 +3953,80 @@ cdef void scroll24_inplace_c(surface, const short int dx, const short int dy):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef void scroll_rgb_array_inplace(
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cpdef inline void roll3d_inplace(
     unsigned char [:, :, :] rgb_array,
     const short int dx,
-    const short int dy
+    const short int dy,
+    bint format_32 = False
     ):
     """
-    Scroll a 3D RGB pixel array horizontally and/or vertically **in-place**.
+    Perform an in-place cyclic shift (roll) of a 3D image array.
 
-    This function modifies the given `rgb_array` directly by shifting pixel values 
-    according to the specified horizontal (`dx`) and vertical (`dy`) offsets. 
-    
-    The scrolling **wraps around**, meaning pixels shifted beyond the array's boundaries 
-    reappear on the opposite side.
+    The array is shifted horizontally by `dx` and vertically by `dy`,
+    with wraparound (toroidal behavior). The operation is done in-place,
+    meaning the input array is modified directly.
 
-    **Parameters:**
-    :param rgb_array: numpy.ndarray
-        - A **3D NumPy array** containing **RGB pixel values**.
-        - The array must reference **all pixels** to ensure modification in-place.
-        
-    :param dx: short int, optional (default=0)
-        - Horizontal shift amount.
-        - Negative `dx` moves pixels **left**, positive `dx` moves pixels **right**.
-        
-    :param dy: short int, optional (default=0)
-        - Vertical shift amount.
-        - Negative `dy` moves pixels **up**, positive `dy` moves pixels **down**.
+    This function is compatible with:
+    - 24-bit images (RGB, 3 bytes per pixel)
+    - 32-bit images (RGBA, 4 bytes per pixel with per-pixel alpha),
+      when `format_32=True`
 
-    **Returns:**
-    :return: void (modifies `rgb_array` in-place)
-    
-    **Raises:**
-    :raises TypeError: If `rgb_array` is not a `numpy.ndarray` or `memoryviewslice`.
-    :raises ValueError: If `rgb_array` is not a 3D array with shape `(height, width, 3)`.
-    :raises ValueError: If `rgb_array.dtype` is not `numpy.uint8` (expected 8-bit RGB format).
-    :raises ValueError: If `rgb_array` is empty (`shape[0] == 0`).
+    Expected input format
+    ---------------------
+    - The array is expected to have shape (w, h, 3), as typically returned
+      by `pygame.surfarray.pixels3d`.
+    - If `format_32=True`, the underlying surface must be converted using
+      `Surface.convert_alpha()` and contain a valid per-pixel alpha channel.
+      In this case, 4 bytes per pixel are assumed internally.
 
-    **Notes:**
-    - If both `dx` and `dy` are zero, the function performs **no operation**.
-    - This function is optimized for **performance** and operates **without copying data**.
-    - The array must be contiguous and properly referenced to avoid unexpected behavior.
-    
+    Parameters
+    ----------
+    rgb_array : numpy.ndarray or memoryview (uint8[:, :, :])
+        3D array representing an image buffer, usually (w, h, 3).
+    dx : short int
+        Horizontal shift (positive = left, negative = right).
+    dy : short int
+        Vertical shift (positive = up, negative = down).
+    format_32 : bool, optional
+        If True, forces pixel size to 4 bytes (RGBA with per-pixel alpha).
+        Default is False (RGB, 3 bytes per pixel).
+
+    Raises
+    ------
+    TypeError
+        If input is not a numpy array or memoryview.
+    ValueError
+        If array shape or dtype is invalid.
     """
 
-
-    # Check that the input array is a valid type
+    # Validate input type: must be numpy array or memoryview slice
     if not (isinstance(rgb_array, numpy.ndarray) or rgb_array.__class__.__name__ == '_memoryviewslice'):
         raise TypeError("Input rgb_array must be a numpy.ndarray or memoryviewslice.")
 
+    # Additional validation if not already a typed memoryview
     if not is_type_memoryview(rgb_array):
-        if <object>rgb_array.dtype != numpy.uint8:
-            raise ValueError()
 
-        # Validate that `rgb_array` is a 3D array with the last dimension being size 3 (RGB).
-        if <object> rgb_array.ndim != 3 or <object> rgb_array.shape[ 2 ] != 3:
+        # Ensure dtype is uint8
+        if <object>rgb_array.dtype != numpy.uint8:
+            raise ValueError("rgb_array must have dtype uint8.")
+
+        # Ensure shape is (w, h, 3)
+        if <object> rgb_array.ndim != 3 or <object> rgb_array.shape[2] != 3:
             raise ValueError("Input rgb_array must be a 3D array with shape (w, h, 3).")
 
-        # Ensure the array is not empty
-        if <object>rgb_array.shape[ 0 ] == 0:
+        # Ensure non-empty array
+        if <object>rgb_array.shape[0] == 0:
             raise ValueError("Input `rgb_array` cannot be empty.")
 
+    # Delegate to low-level optimized implementation
+    roll3d_inplace_c(rgb_array, dx, dy, format_32)
 
-    scroll_rgb_array_inplace_c(rgb_array, dx, dy)
 
-
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -2500,54 +4035,232 @@ cpdef void scroll_rgb_array_inplace(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cdef void scroll_rgb_array_inplace_c(
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline void roll3d_inplace_c(
     unsigned char [:, :, :] rgb_array,
     const short int dx,
-    const short int dy
+    const short int dy,
+    bint format_32 = False
     ):
     """
-    Scroll a 3D RGB pixel array horizontally and/or vertically **in-place**.
+    Low-level implementation of in-place 3D image rolling.
 
-    This function modifies the given `rgb_array` directly by shifting pixel values 
-    according to the specified horizontal (`dx`) and vertical (`dy`) offsets. 
+    Supports both:
+    - 24-bit RGB (3 bytes per pixel, typically from pixels3d)
+    - 32-bit RGBA (4 bytes per pixel, including per-pixel alpha),
+      when the source surface has been converted with convert_alpha()
 
-    The scrolling **wraps around**, meaning pixels shifted beyond the array's boundaries 
-    reappear on the opposite side.
+    This function assumes inputs are already validated and operates
+    without the GIL for performance. It uses pointer arithmetic and
+    memcpy for fast pixel copying.
 
-    **Parameters:**
-    :param rgb_array: numpy.ndarray
-        - A **3D NumPy array** containing **RGB pixel values**.
-        - The array must reference **all pixels** to ensure modification in-place.
-
-    :param dx: short int, optional (default=0)
-        - Horizontal shift amount.
-        - Negative `dx` moves pixels **left**, positive `dx` moves pixels **right**.
-
-    :param dy: short int, optional (default=0)
-        - Vertical shift amount.
-        - Negative `dy` moves pixels **up**, positive `dy` moves pixels **down**.
-
-    **Returns:**
-    :return: void (modifies `rgb_array` in-place)
+    Notes
+    -----
+    - The array is assumed to originate from `pygame.surfarray.pixels3d`
+      and therefore has shape (w, h, 3).
+    - If `format_32=True`, the underlying buffer is treated as 4 bytes
+      per pixel even though the exposed array shape remains (w, h, 3).
+    - The operation is performed in two passes:
+        1. Horizontal shift (dx)
+        2. Vertical shift (dy)
+    - Wraparound is handled manually.
+    - Parallelized using `prange`.
+    - In-place writes may overwrite source values, so iteration
+      direction is adjusted depending on shift sign.
     """
 
 
-    cdef int w, h, dim
+    cdef int w, h, byte_size
 
+    # Extract shape safely
     try:
-        w, h, dim = (<object> rgb_array).shape[:3]
-    except (ValueError, pygame.error) as e:
+        w, h, byte_size = (<object> rgb_array).shape[:3]
+    except (ValueError, pygame.error):
         raise ValueError('\nrgb_array shape not compatible.')
 
+    # Force 4 bytes per pixel if requested (e.g., RGBA)
+    if format_32:
+        byte_size = 4
 
     cdef:
-        int i=0, j=0, ii=0, jj=0
+        int i = 0, j = 0
+        int ii = 0, jj = 0   # wrapped indices
+        unsigned char *p1    # destination pointer
+        unsigned char *p2    # source pointer
+
+    with nogil:
+
+        # Early exit if no shift
+        if dx == 0 and dy == 0:
+            return
+
+        if dx > 0:
+            # Forward iteration to avoid overwriting unread data
+            for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
+                for i in range(w):
+
+                    ii = i + dx
+
+                    if ii >= w:
+                        ii = ii - w
+                    elif ii < 0:
+                        ii = ii + w
+
+                    p1 = &rgb_array[i, j, 0]
+                    p2 = &rgb_array[ii, j, 0]
+                    memcpy(p1, p2, byte_size)
+
+        else:
+            # Reverse iteration for negative shift
+            for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
+                for i in range(w - 1, -1, -1):
+
+                    ii = i + dx
+
+                    if ii >= w:
+                        ii = ii - w
+                    elif ii < 0:
+                        ii = ii + w
+
+                    p1 = &rgb_array[i, j, 0]
+                    p2 = &rgb_array[ii, j, 0]
+                    memcpy(p1, p2, byte_size)
+
+        if dy > 0:
+            for i in prange(w, schedule=SCHEDULE, num_threads=THREADS):
+                for j in range(h):
+
+                    jj = j + dy
+
+                    if jj >= h:
+                        jj = jj - h
+                    elif jj < 0:
+                        jj = jj + h
+
+                    p1 = &rgb_array[i, j, 0]
+                    p2 = &rgb_array[i, jj, 0]
+                    memcpy(p1, p2, byte_size)
+
+        else:
+            for i in prange(w, schedule=SCHEDULE, num_threads=THREADS):
+                for j in range(h - 1, -1, -1):
+
+                    jj = j + dy
+
+                    if jj >= h:
+                        jj = jj - h
+                    elif jj < 0:
+                        jj = jj + h
+
+                    p1 = &rgb_array[i, j, 0]
+                    p2 = &rgb_array[i, jj, 0]
+                    memcpy(p1, p2, byte_size)
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cpdef inline void roll2d_inplace(
+    unsigned char[:, :] alpha_array,
+    const short int dx,
+    const short int dy
+):
+    """
+    In-place toroidal (wrap-around) shift of a 2D alpha channel array.
+
+    This function provides a Python-level wrapper for the optimized C kernel.
+    The input array is modified directly with no allocations.
+
+    Expected usage:
+    - alpha buffers from `pixel_alpha`
+    - alpha buffers from `array_alpha`
+
+    These represent per-pixel transparency values:
+    0 = fully transparent, 255 = fully opaque.
+    """
+
+    # Validate input type
+    if not (isinstance(alpha_array, numpy.ndarray) or alpha_array.__class__.__name__ == '_memoryviewslice'):
+        raise TypeError("alpha_array must be a numpy.ndarray or memoryviewslice.")
+
+    if not is_type_memoryview(alpha_array):
+
+        if <object>alpha_array.dtype != numpy.uint8:
+            raise ValueError("alpha_array must be uint8.")
+
+        if <object>alpha_array.ndim != 2:
+            raise ValueError("alpha_array must have shape (w, h).")
+
+        if <object>alpha_array.shape[0] == 0:
+            raise ValueError("alpha_array cannot be empty.")
+
+    roll2d_inplace_c(alpha_array, dx, dy)
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline void roll2d_inplace_c(
+    unsigned char[:, :] alpha_array,
+    const short int dx,
+    const short int dy
+):
+    """
+    Low-level in-place cyclic shift kernel for 2D alpha buffers.
+
+    This function performs wrap-around translation in both axes without
+    allocating additional memory.
+
+    Typically used with:
+    - pixel_alpha buffers
+    - array_alpha buffers
+
+    These are single-channel alpha representations (0–255).
+    """
+
+    cdef Py_ssize_t w, h
+
+    try:
+        w, h = (<object>alpha_array).shape[:2]
+    except (ValueError, pygame.error):
+        raise ValueError("alpha_array shape not compatible.")
+
+    cdef:
+        int i = 0
+        int j = 0
+        int ii = 0
+        int jj = 0
 
     with nogil:
 
         if dx == 0 and dy == 0:
             return
 
+        # Horizontal shift
         if dx > 0:
             for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
                 for i in range(w):
@@ -2559,13 +4272,11 @@ cdef void scroll_rgb_array_inplace_c(
                     elif ii < 0:
                         ii = ii + w
 
-                    rgb_array[i, j, 0] = rgb_array[ii, j, 0]
-                    rgb_array[i, j, 1] = rgb_array[ii, j, 1]
-                    rgb_array[i, j, 2] = rgb_array[ii, j, 2]
+                    alpha_array[i, j] = alpha_array[ii, j]
 
         else:
             for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
-                for i in range(w-1, -1, -1):
+                for i in range(w - 1, -1, -1):
 
                     ii = i + dx
 
@@ -2574,226 +4285,40 @@ cdef void scroll_rgb_array_inplace_c(
                     elif ii < 0:
                         ii = ii + w
 
-                    rgb_array[ i, j, 0 ] = rgb_array[ ii, j, 0 ]
-                    rgb_array[ i, j, 1 ] = rgb_array[ ii, j, 1 ]
-                    rgb_array[ i, j, 2 ] = rgb_array[ ii, j, 2 ]
+                    alpha_array[i, j] = alpha_array[ii, j]
 
+        # Vertical shift
         if dy > 0:
             for i in prange(w, schedule=SCHEDULE, num_threads=THREADS):
                 for j in range(h):
 
                     jj = j + dy
+
                     if jj >= h:
                         jj = jj - h
                     elif jj < 0:
                         jj = jj + h
 
-                    rgb_array[i, j, 0] = rgb_array[i, jj, 0]
-                    rgb_array[i, j, 1] = rgb_array[i, jj, 1]
-                    rgb_array[i, j, 2] = rgb_array[i, jj, 2]
+                    alpha_array[i, j] = alpha_array[i, jj]
 
         else:
             for i in prange(w, schedule=SCHEDULE, num_threads=THREADS):
-                for j in range(h-1, -1, -1):
+                for j in range(h - 1, -1, -1):
 
                     jj = j + dy
+
                     if jj >= h:
                         jj = jj - h
                     elif jj < 0:
                         jj = jj + h
 
-                    rgb_array[ i, j, 0 ] = rgb_array[i, jj, 0]
-                    rgb_array[ i, j, 1 ] = rgb_array[i, jj, 1]
-                    rgb_array[ i, j, 2 ] = rgb_array[i, jj, 2]
-
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cpdef void scroll_alpha_inplace(
-    unsigned char [:, :] alpha_array,
-    const short int dx,
-    const short int dy
-    ):
-    """
-    Scroll an alpha channel array (2D) horizontally and/or vertically **in-place**.
-
-    This function modifies the provided `alpha_array` directly by shifting the alpha 
-    values based on the given horizontal (`dx`) and vertical (`dy`) offsets. The scrolling 
-    operation **wraps around**, meaning any pixels shifted out of the array boundaries will 
-    reappear on the opposite side.
-
-    **Parameters:**
-    :param alpha_array: numpy.ndarray
-        - A **2D NumPy array** containing **alpha channel pixel values** 
-        - The array must reference **all alpha pixel values** for the in-place transformation to work.
-        
-    :param dx: short int
-        - The horizontal offset to shift the pixels.
-        - A negative `dx` moves the pixels **left**, a positive `dx` moves the pixels **right**.
-        
-    :param dy: short int
-        - The vertical offset to shift the pixels.
-        - A negative `dy` moves the pixels **up**, a positive `dy` moves the pixels **down**.
-
-    **Returns:**
-    :return: void (modifies `alpha_array` in-place)
-
-    **Notes:**
-    - If both `dx` and `dy` are zero, no operation will be performed.
-    - This function is **optimized for performance** and does not involve copying the data.
-    - The array must be **contiguous and properly referenced** to avoid unexpected behavior.
-    - Alpha channel values typically represent pixel transparency, where 0 is fully 
-        transparent and 255 is fully opaque.
-        
-    """
-
-    # Check that the input alpha_array is a valid type
-    if not (isinstance(alpha_array, numpy.ndarray) or alpha_array.__class__.__name__ == '_memoryviewslice'):
-        raise TypeError("Input alpha_array must be a numpy.ndarray or memoryviewslice.")
-
-    if not is_type_memoryview(alpha_array):
-        if <object> alpha_array.dtype != numpy.uint8:
-            raise ValueError()
-
-        # Validate that `alpha_array` is a 2D array with the last dimension being size 1 (Alpha).
-        if <object> alpha_array.ndim != 2:
-            raise ValueError("Input alpha_array must be a 2D array with shape (w, h).")
-
-        # Ensure the alpha_array is not empty
-        if <object> alpha_array.shape[ 0 ] == 0:
-            raise ValueError("Input `alpha_array` cannot be empty.")
-
-    scroll_alpha_inplace_c(alpha_array, dx, dy)
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cdef void scroll_alpha_inplace_c(
-    unsigned char [:, :] alpha_array,
-    const short int dx,
-    const short int dy
-    ):
-    """
-    Scroll an alpha channel array horizontally and/or vertically **in-place**.
-
-    This function shifts the pixel values of the given `alpha_array` according to the 
-    specified horizontal (`dx`) and vertical (`dy`) offsets. The scrolling is performed
-    in-place, meaning that the original array is modified directly, and the values are 
-    wrapped around when they exceed the array's boundaries.
-
-    **Parameters:**
-    :param alpha_array: numpy.ndarray
-        - A 2D NumPy array containing **alpha channel values** (i.e., transparency values).
-        - The array must reference all the pixels, and the size of the array must be compatible
-          for modification in-place.
-
-    :param dx: short int
-        - The horizontal offset by which to scroll the array.
-        - A negative value shifts pixels **left**, while a positive value shifts them **right**.
-
-    :param dy: short int
-        - The vertical offset by which to scroll the array.
-        - A negative value shifts pixels **up**, while a positive value shifts them **down**.
-
-    **Returns:**
-    :return: void
-        - This function does not return any value. It modifies the `alpha_array` in-place.
-
-    **Notes:**
-    - If both `dx` and `dy` are zero, the function does nothing (no scroll).
-    - The scrolling **wraps around** the array. When a pixel is shifted beyond 
-        the array's boundary, it reappears on the opposite side.
-    - This function operates **in-place** and does not create a copy of the array, 
-        making it efficient for large data.
-    - Ensure that the input array (`alpha_array`) is contiguous and properly referenced
-        to avoid unexpected behavior.
-    - The array is expected to be a 2D array with shape `(width, height)`,
-        where the pixel values represent alpha (transparency).
-
-    **Example:**
-    >>> alpha_array = np.zeros((10, 10), dtype=np.uint8)
-    >>> scroll_alpha_inplace_c(alpha_array, dx=1, dy=0)  # Scroll the alpha array 1 pixel to the right.
-    """
-
-
-    cdef Py_ssize_t w, h, dim
-
-    try:
-        w, h = (<object> alpha_array).shape[:2]
-    except (ValueError, pygame.error) as e:
-        raise ValueError('\rgb_array shape not compatible.')
-
-    cdef:
-        int i=0, j=0, ii=0, jj=0
-
-    with nogil:
-
-        if dx==0 and dy==0:
-            return
-
-        if dx > 0:
-            for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
-                for i in range(w):
-
-                    ii = i + dx
-                    if ii >= w:
-                        ii = ii - w  # Wrap around when exceeding the width
-                    elif ii < 0:
-                        ii = ii + w  # Wrap around when going negative
-
-                    alpha_array[i, j] = alpha_array[ii, j]
-
-        else:
-            for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
-                for i in range(w-1, -1, -1):
-
-                    ii = i + dx
-                    if ii >= w:
-                        ii = ii - w  # Wrap around when exceeding the width
-                    elif ii < 0:
-                        ii = ii + w  # Wrap around when going negative
-
-                    alpha_array[i, j] = alpha_array[ii, j]
-
-        if dy > 0:
-            for i in prange(w, schedule=SCHEDULE, num_threads=THREADS):
-                for j in range(h):
-
-                    jj = j + dy
-                    if jj >= h:
-                        jj = jj - h  # Wrap around when exceeding the height
-                    elif jj < 0:
-                        jj = jj + h  # Wrap around when going negative
-
-                    alpha_array[i, j] = alpha_array[i, jj]
-
-        else:
-            for i in prange(w, schedule=SCHEDULE, num_threads=THREADS):
-                for j in range(h-1, -1, -1):
-
-                    jj = j + dy
-                    if jj >= h:
-                        jj = jj - h  # Wrap around when exceeding the height
-                    elif jj < 0:
-                        jj = jj + h  # Wrap around when going negative
-
                     alpha_array[i, j] = alpha_array[i, jj]
 
 
 
+
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -2802,52 +4327,64 @@ cdef void scroll_alpha_inplace_c(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef void scroll32_inplace(surface, const short int dx, const short int dy):
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cpdef inline uint32_t rgb_to_int(
+    const uint8_t red,
+    const uint8_t green,
+    const uint8_t blue) nogil:
     """
-    Scroll a 24-bit or 32-bit pygame.Surface in-place.
+    Convert 8-bit RGB components into a packed 32-bit integer (0xRRGGBB).
 
-    This function shifts the pixel data of the given `surface` horizontally (`dx`) 
-    and/or vertically (`dy`) **without creating a new surface**. The scrolling **wraps around**, 
-    meaning pixels that move beyond the surface boundaries reappear on the opposite side.
+    Each color channel (red, green, blue) is stored in one byte of the
+    resulting integer using bit shifting:
 
-    **Parameters:**
-    :param surface: pygame.Surface
-        - A `pygame.Surface` object with a **32-bit pixel format**.
-        - The surface's pixel data will be modified directly.
-        
-    :param dx: short int, optional 
-        - Number of pixels to scroll **horizontally**.
-        - Negative values shift **left**, positive values shift **right**.
-        
-    :param dy: short int, optional 
-        - Number of pixels to scroll **vertically**.
-        - Negative values shift **up**, positive values shift **down**.
+        - Red   → bits [23:16]
+        - Green → bits [15:8]
+        - Blue  → bits [7:0]
 
-    **Returns:**
-    :return: void
-        - The function modifies the `surface` **in-place** and does not return anything.
+    Parameters
+    ----------
+    red : uint8_t
+        Red channel value (0–255).
+    green : uint8_t
+        Green channel value (0–255).
+    blue : uint8_t
+        Blue channel value (0–255).
 
-    **Exceptions:**
-    - Raises a `TypeError` if `surface` is not a valid `pygame.Surface`.
+    Returns
+    -------
+    uint32_t
+        Packed RGB color as a 32-bit unsigned integer.
 
-    **Notes:**
-    - If both `dx` and `dy` are `0`, the function **does nothing**.
-    - The function ensures **efficient, in-place modification** without copying data.
-    - Scrolling is **cyclic (toroidal wrap-around)**, meaning pixels that exit one edge appear on the opposite edge.
+    Notes
+    -----
+    - Declared as `cpdef inline` for both Python and C-level access with
+      minimal call overhead.
+    - `nogil` allows safe use in parallel sections.
+    - Explicit casting ensures correct bit shifting without implicit promotion.
 
-    **Example Usage:**
-    ```python
-    surface = pygame.Surface((200, 200))
-    scroll32_inplace(surface, dx=15, dy=-10)  # Moves 15 pixels right and 10 pixels up.
-    ```
+    Example
+    -------
+    >>> rgb_to_int(255, 128, 64)
+    16744448
+    >>> hex(rgb_to_int(255, 128, 64))
+    '0xff8040'
     """
 
-    if not isinstance(surface, pygame.Surface):
-        raise TypeError('surface, a pygame.Surface is required (got type %s)' % type(surface))
+    # Move red into the highest byte (bits 16–23)
+    # Move green into the middle byte (bits 8–15)
+    # Keep blue in the lowest byte (bits 0–7)
+    # Combine all components using bitwise OR
+    return ((<uint32_t>red << 16) |
+            (<uint32_t>green << 8) |
+            <uint32_t>blue)
 
-    scroll32_inplace_c(surface, dx, dy)
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -2856,155 +4393,65 @@ cpdef void scroll32_inplace(surface, const short int dx, const short int dy):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cdef void scroll32_inplace_c(surface, const short int dx, const short int dy):
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline uint32_t rgb_to_int_c(
+    const uint8_t red,
+    const uint8_t green,
+    const uint8_t blue) nogil:
     """
-    Scrolls a 32-bit pygame.Surface horizontally and/or vertically in-place.
+    Convert 8-bit RGB components into a packed 32-bit integer (0xRRGGBB).
 
-    This function modifies the pixel data of the given surface by shifting its contents 
-    according to `dx` and `dy`, with a **wrap-around effect** to preserve all pixels.
+    Each color channel (red, green, blue) is stored in one byte of the
+    resulting integer using bit shifting:
 
-    **Parameters:**
-    - **surface** (*pygame.Surface*): 
-        A `pygame.Surface` object with a **32-bit pixel format** (RGBA or RGBX).
-        
-    - **dx** (*short int, optional*): 
-        Number of pixels to scroll **horizontally**.
-        - Negative values shift **left**.
-        - Positive values shift **right**.
-        
-    - **dy** (*short int, optional*): 
-        Number of pixels to scroll **vertically**.
-        - Negative values shift **up**.
-        - Positive values shift **down**.
+        - Red   → bits [23:16]
+        - Green → bits [15:8]
+        - Blue  → bits [7:0]
 
-    **Behavior:**
-    - The scrolling transformation is applied **in-place**, meaning the original surface is modified.
-    - If `dx` and `dy` are both `0`, the function **returns immediately** without modifying the surface.
-    - The function ensures a **wrap-around effect**, meaning pixels that move out on one side 
-      reappear on the opposite side.
+    Parameters
+    ----------
+    red : uint8_t
+        Red channel value (0–255).
+    green : uint8_t
+        Green channel value (0–255).
+    blue : uint8_t
+        Blue channel value (0–255).
 
-    **Raises:**
-    - `ValueError`: If the surface format is **not compatible** (i.e., not 32-bit).
-    - `TypeError`: If the provided surface is **not a pygame.Surface**.
+    Returns
+    -------
+    uint32_t
+        Packed RGB color as a 32-bit unsigned integer.
 
-    **Example Usage:**
-    ```python
-    import pygame
+    Notes
+    -----
+    - Declared as `cpdef inline` for both Python and C-level access with
+      minimal call overhead.
+    - `nogil` allows safe use in parallel sections.
+    - Explicit casting ensures correct bit shifting without implicit promotion.
 
-    # Scroll the surface 10 pixels to the right and 5 pixels down
-    scroll32_inplace_c(surface, dx=10, dy=5)
-
-    ```
-
-    **Performance Considerations:**
-    - Uses **parallel processing** with `prange` (from OpenMP) for **faster execution**.
-    - Optimized to avoid modulo (`%`) operations, improving performance on large surfaces.
-    
+    Example
+    -------
+    >>> rgb_to_int_c(255, 128, 64)
+    16744448
+    >>> hex(rgb_to_int_c(255, 128, 64))
+    '0xff8040'
     """
 
-    # Define variables for width, height, and color depth (channels)
-    cdef Py_ssize_t w, h, dim
-
-    # Declare a memory view for the RGB(A) pixel data of the surface
-    cdef:
-        unsigned char [:, :, :] rgb_array
-
-    # Attempt to obtain a memory view of the surface's pixel data in 3D (RGB or RGBA format)
-    try:
-        rgb_array = surface.get_view('3')  # '3' ensures a 3D view for color images
-
-    except (ValueError, pygame.error) as e:
-        raise ValueError('\nIncompatible pixel format.')  # Raise an error if the format is invalid
-
-    # Get the dimensions of the image (width, height, and color channels)
-    try:
-        w, h, dim = (<object> rgb_array).shape[:3]
-    except (ValueError, pygame.error) as e:
-        raise ValueError('\nArray shape not compatible.')  # Raise an error if the shape is invalid
-
-    # Declare loop variables
-    cdef:
-        int i=0, j=0, ii=0, jj=0
-
-    # If no scrolling is needed, exit early
-    if dx == 0 and dy == 0:
-        return
-
-    # Begin a "no global interpreter lock" (nogil) block for parallel execution
-    with nogil:
-
-        # Handle horizontal scrolling
-        if dx > 0:
-            # Parallel processing over height for better performance
-            for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
-                for i in range(w):
-                    # Compute new column index with wrap-around
-                    ii = i + dx
-                    if ii >= w:
-                        ii = ii - w  # Wrap around to the left if it exceeds width
-                    elif ii < 0:
-                        ii = ii + w  # Wrap around to the right if negative
-
-                    # Assign new pixel values for RGB(A) channels
-                    rgb_array[i, j, 0] = rgb_array[ii, j, 0]  # Red
-                    rgb_array[i, j, 1] = rgb_array[ii, j, 1]  # Green
-                    rgb_array[i, j, 2] = rgb_array[ii, j, 2]  # Blue
-                    rgb_array[i, j, 3] = rgb_array[ii, j, 3]  # Alpha (if present)
-
-        else:
-            # Scroll left (looping in reverse for correct overwriting)
-            for j in prange(h, schedule=SCHEDULE, num_threads=THREADS):
-                for i in range(w-1, -1, -1):
-                    # Compute new column index with wrap-around
-                    ii = i + dx
-                    if ii >= w:
-                        ii = ii - w  # Wrap around to the left
-                    elif ii < 0:
-                        ii = ii + w  # Wrap around to the right
-
-                    # Assign new pixel values for RGB(A) channels
-                    rgb_array[i, j, 0] = rgb_array[ii, j, 0]
-                    rgb_array[i, j, 1] = rgb_array[ii, j, 1]
-                    rgb_array[i, j, 2] = rgb_array[ii, j, 2]
-                    rgb_array[i, j, 3] = rgb_array[ii, j, 3]
-
-        # Handle vertical scrolling
-        if dy > 0:
-            # Parallel processing over width for efficiency
-            for i in prange(w, schedule=SCHEDULE, num_threads=THREADS):
-                for j in range(h):
-                    # Compute new row index with wrap-around
-                    jj = j + dy
-                    if jj >= h:
-                        jj = jj - h  # Wrap around to the top if it exceeds height
-                    elif jj < 0:
-                        jj = jj + h  # Wrap around to the bottom if negative
-
-                    # Assign new pixel values for RGB(A) channels
-                    rgb_array[i, j, 0] = rgb_array[i, jj, 0]
-                    rgb_array[i, j, 1] = rgb_array[i, jj, 1]
-                    rgb_array[i, j, 2] = rgb_array[i, jj, 2]
-                    rgb_array[i, j, 3] = rgb_array[i, jj, 3]
-
-        else:
-            # Scroll up (looping in reverse for correct overwriting)
-            for i in prange(w, schedule=SCHEDULE, num_threads=THREADS):
-                for j in range(h-1, -1, -1):
-                    # Compute new row index with wrap-around
-                    jj = j + dy
-                    if jj >= h:
-                        jj = jj - h  # Wrap around to the top
-                    elif jj < 0:
-                        jj = jj + h  # Wrap around to the bottom
-
-                    # Assign new pixel values for RGB(A) channels
-                    rgb_array[i, j, 0] = rgb_array[i, jj, 0]
-                    rgb_array[i, j, 1] = rgb_array[i, jj, 1]
-                    rgb_array[i, j, 2] = rgb_array[i, jj, 2]
-                    rgb_array[i, j, 3] = rgb_array[i, jj, 3]
+    # Move red into the highest byte (bits 16–23)
+    # Move green into the middle byte (bits 8–15)
+    # Keep blue in the lowest byte (bits 0–7)
+    # Combine all components using bitwise OR
+    return ((<uint32_t>red << 16) |
+            (<uint32_t>green << 8) |
+            <uint32_t>blue)
 
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3013,81 +4460,9 @@ cdef void scroll32_inplace_c(surface, const short int dx, const short int dy):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef inline unsigned int rgb_to_int(
-    const unsigned char red,
-    const unsigned char green,
-    const unsigned char blue)nogil:
-
-    """
-    Convert RGB color values into a single 32-bit integer, 
-    similar to pygame's map_rgb() function.
-
-    This Cython `cpdef` function allows direct calls without requiring a Python hook function.
-    It efficiently encodes red, green, and blue values into a packed integer representation.
-
-    :param red   : 
-        Red color component (0-255).
-        
-    :param green : 
-        Green color component (0-255).
-        
-    :param blue  : 
-        Blue color component (0-255).
-        
-    :return      : 
-        A 32-bit unsigned integer representing the combined RGB color.
-        
-    """
-    return (<unsigned int>red << 16) | (<unsigned int>green << 8) | blue
-
-
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cdef inline unsigned int rgb_to_int_c(
-    const unsigned char red,
-    const unsigned char green,
-    const unsigned char blue
-)nogil:
-    """
-    Convert RGB color values into a single 32-bit integer, 
-    similar to pygame's map_rgb() function.
-
-    This Cython `cpdef` function allows direct calls without requiring a Python hook function.
-    It efficiently encodes red, green, and blue values into a packed integer representation.
-
-    :param red   : 
-        Red color component (0-255).
-        
-    :param green : 
-        Green color component (0-255).
-        
-    :param blue  : 
-        Blue color component (0-255).
-        
-    :return      : 
-        A 32-bit unsigned integer representing the combined RGB color.
-        
-    """
-    return (<unsigned int>red << 16) | (<unsigned int>green << 8) | blue
-
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
 cpdef inline (unsigned char, unsigned char, unsigned char) int_to_rgb(const unsigned int n)nogil:
     """
     Convert a 32-bit integer into an RGB color representation.
@@ -3100,12 +4475,12 @@ cpdef inline (unsigned char, unsigned char, unsigned char) int_to_rgb(const unsi
     :return : An tuple of unsigned char containing the extracted red, green, and blue values.
     """
 
-    return <unsigned char>((n >> <unsigned short int>16) & <unsigned char>255),\
-           <unsigned char> ((n >> <unsigned short int> 8) & <unsigned char> 255),\
-           <unsigned char> (n & <unsigned char> 255)
+    return <unsigned char> ((n >> 16) & 0xff), <unsigned char> ((n >> 8) & 0xff), <unsigned char> (n & 0xff)
 
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3114,6 +4489,9 @@ cpdef inline (unsigned char, unsigned char, unsigned char) int_to_rgb(const unsi
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
 cdef inline (unsigned char, unsigned char, unsigned char) int_to_rgb_c(const unsigned int n)nogil:
     """
     Convert a 32-bit integer into an RGB color representation.
@@ -3127,11 +4505,15 @@ cdef inline (unsigned char, unsigned char, unsigned char) int_to_rgb_c(const uns
     
     """
 
-    return <unsigned char>((n >> <unsigned short int>16) & <unsigned char>255),\
-        <unsigned char>((n >> <unsigned short int>8) & <unsigned char>255), \
-        <unsigned char>(n & <unsigned char>255)
+    return <unsigned char> ((n >> 16) & 0xff), <unsigned char> ((n >> 8) & 0xff), <unsigned char> (n & 0xff)
 
 
+
+
+
+# NOTE: new version 1.0.12
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3140,6 +4522,165 @@ cdef inline (unsigned char, unsigned char, unsigned char) int_to_rgb_c(const uns
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cpdef inline int randRangeTLSFast(int lower, int upper) nogil:
+    """
+    Fast, thread-safe, GIL-free wrapper for generating a random integer
+    in the inclusive range [lower, upper] using a thread-local RNG.
+
+    This function calls the low-level C function `randRangeTLS()`, which:
+    - Uses a thread-local xorshift32 RNG.
+    - Avoids modulo bias via rejection sampling.
+    - Is safe to call in multithreaded or nogil contexts.
+
+    Parameters
+    ----------
+    lower : int
+        Inclusive lower bound of the random range.
+    upper : int
+        Inclusive upper bound of the random range.
+
+    Notes
+    -----
+    - This function executes without holding the Python GIL (`nogil`), 
+      making it suitable for parallel loops such as `cython.parallel.prange`.
+    - Each thread should seed its own RNG state using `seed_rng_tls()` before calling this function.
+    """
+
+    # Call the low-level thread-local RNG to get a random integer.
+    # The result is not returned here because the function signature is void;
+    # in practice, you would normally capture the return value if needed.
+    return randRangeTLS(lower, upper)
+
+
+
+# NOTE: new version 1.0.12
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cpdef void seed_rng(unsigned int seed) nogil:
+    """
+    Seed the thread-local random number generator.
+
+    This function initializes the RNG state for the *current thread*.
+    Each thread maintains its own independent random number sequence,
+    making this function safe to use in multi-threaded and `nogil`
+    contexts such as `cython.parallel.prange`.
+
+    Parameters
+    ----------
+    seed : unsigned int
+        Initial seed value for the RNG.
+        A seed value of zero is allowed but will be internally
+        replaced with a safe non-zero default.
+
+    Notes
+    -----
+    - This function must be called **once per thread** before
+      generating random numbers.
+    - Calling this function from different threads produces
+      independent random streams.
+    - No locking or synchronization is required.
+
+    Examples
+    --------
+    Example usage with parallel execution:
+
+        from cython.parallel import prange
+
+        # Seed each thread with a unique value
+        seed_rng(thread_id + 12345)
+
+        for i in prange(n, nogil=True):
+            x = randRangeFFast(0.0, 1.0)
+
+    See Also
+    --------
+    randRangeFFast : Generate fast random floating-point values.
+    """
+
+    # Initialize the thread-local RNG state
+    seed_rng_tls(seed)
+
+
+# NOTE: new version 1.0.12
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cpdef inline float randRangeFFast(const float lower, const float upper) nogil:
+    """
+    Generate a random floating-point number in the range [lower, upper).
+
+    This function is a high-performance alternative to Python's
+    `random.uniform(lower, upper)`.
+
+    It delegates the actual random number generation to a
+    low-level C implementation (`randRangeFloatFast`), avoiding
+    Python overhead and enabling use in tight numerical loops.
+
+    Notes:
+    - Executes without the Python GIL, making it suitable for
+      multi-threaded and parallel Cython code.
+    - Assumes `lower < upper`; no runtime validation is performed.
+    - Not thread-safe if the underlying RNG uses shared state.
+    - Not cryptographically secure.
+
+    Parameters:
+        lower (float): Inclusive lower bound.
+        upper (float): Exclusive upper bound.
+
+    Returns:
+        float: A random value in the range [lower, upper).
+    """
+
+    # Delegate to the fast C-level RNG.
+    # This call is inlined and executes without Python overhead.
+    return randRangeFloatFast(lower, upper)
+
+
+
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
 cpdef inline float _randf(const float lower, const float upper) nogil:
     """
     Generate a random floating-point number in the range [lower, upper).
@@ -3160,6 +4701,8 @@ cpdef inline float _randf(const float lower, const float upper) nogil:
 
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3168,6 +4711,10 @@ cpdef inline float _randf(const float lower, const float upper) nogil:
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
 cdef inline float _randf_c(const float lower, const float upper) nogil:
     """
     Generate a random floating-point number in the range [lower, upper).
@@ -3192,6 +4739,8 @@ cdef inline float _randf_c(const float lower, const float upper) nogil:
     return randRangeFloat(lower, upper)
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3200,6 +4749,10 @@ cdef inline float _randf_c(const float lower, const float upper) nogil:
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
 cpdef inline int _randi(const int lower, const int upper) nogil:
     """
     Generate a random integer in the range [lower, upper].
@@ -3229,6 +4782,8 @@ cpdef inline int _randi(const int lower, const int upper) nogil:
 
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3237,6 +4792,10 @@ cpdef inline int _randi(const int lower, const int upper) nogil:
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
 cdef inline int _randi_c(const int lower, const int upper) nogil:
     """
     Generate a random integer in the range [lower, upper].
@@ -3267,8 +4826,7 @@ cdef inline int _randi_c(const int lower, const int upper) nogil:
 
 
 
-# todo this can be simplify using a single loop
-#  using a transposition of the index
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3277,114 +4835,119 @@ cdef inline int _randi_c(const int lower, const int upper) nogil:
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef unsigned char[::1] combine_rgba_buffers(
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef inline unsigned char[::1] combine_rgba_buffers(
     const Py_ssize_t w,
     const Py_ssize_t h,
-    const unsigned char [::1] bgr_buffer,
-    const unsigned char [::1] alpha_channel,
-    unsigned char [::1] output_rgba_buffer,
+    const unsigned char[::1] rgb_buffer,
+    const unsigned char[::1] alpha_channel,
+    unsigned char[::1] output_rgba_buffer,
     bint transpose_output=False):
-
     """
-    Combines separate BGR and Alpha memory buffers into a contiguous RGBA buffer.
+    Combine a RGB buffer and a separate alpha channel into an RGBA buffer.
 
-    This function takes separate BGR (Blue-Green-Red) and Alpha memory buffers, 
-    stacks them together into a single RGBA buffer, and optionally transposes the result.
-    It is optimized using Cython and parallelized with OpenMP for improved performance.
+    This function merges a flat RGB byte buffer (3 bytes per pixel) with a
+    flat alpha buffer (1 byte per pixel) into a flat RGBA buffer (4 bytes
+    per pixel). Optionally, the resulting RGBA buffer can be transposed.
 
-    If `transpose_output` is True, the output memory view is flipped by swapping 
-    rows and columns.
+    Parameters
+    ----------
+    w : Py_ssize_t
+        Image width (number of columns).
+    h : Py_ssize_t
+        Image height (number of rows).
+    rgb_buffer : const unsigned char[::1]
+        Input buffer of size (w * h * 3), storing pixels in RGB order.
+    alpha_channel : const unsigned char[::1]
+        Input buffer of size (w * h), containing alpha values.
+    output_rgba_buffer : unsigned char[::1]
+        Preallocated buffer of size (w * h * 4) where RGBA data is written.
+    transpose_output : bint, optional
+        If True, returns a transposed RGBA buffer (shape h × w instead of w × h).
 
-    Parameters:
-    -----------
-    w : int
-        The width of the texture.
-        
-    h : int
-        The height of the texture.
-        
-    bgr_buffer : memoryview (unsigned char [::1])
-        A 1D contiguous memory view containing packed BGR values (uint8). 
-        Expected size: `width * height * 3`.
-        
-    alpha_channel : memoryview (unsigned char [::1])
-        A 1D contiguous memory view containing alpha values (uint8).
-        Expected size: `width * height`.
-        
-    output_rgba_buffer : memoryview (unsigned char [::1])
-        A pre-allocated 1D memory view to store the resulting RGBA values (uint8).
-        Expected size: `width * height * 4`.
-        
-    transpose_output : bool, optional (default=False)
-        If True, the resulting RGBA buffer is transposed (flipped).
-
-    Returns:
-    --------
-    memoryview (unsigned char [::1])
-        A contiguous memory view containing the combined RGBA pixel values (uint8).
-
-    Raises:
+    Returns
     -------
-    ValueError:
-        - If w or h is non-positive.
-        - If `bgr_buffer` size does not match `width * height * 3`.
-        - If `alpha_channel` size does not match `width * height`.
-        - If `output_rgba_buffer` is not large enough to store `width * height * 4`.
+    unsigned char[::1]
+        A flat RGBA buffer. Returns `output_rgba_buffer` if no transpose is
+        requested, otherwise returns a newly allocated transposed buffer.
 
-    Notes:
+    Raises
     ------
-    - Uses `memcpy` for efficient memory copying.
-    - Supports optional transposition of the buffer.
-    - Designed for performance-critical applications.
+    ValueError
+        If dimensions are invalid or buffer sizes do not match expectations.
+
+    Notes
+    -----
+    - Executes most of the work without the GIL.
+    - Uses parallel loops (`prange`) for pixel-wise processing.
+    - Assumes all buffers are contiguous (`::1` layout).
+    - Uses `memcpy` for fast byte-level copying.
+    - Transposition is performed in a second pass for simplicity and cache behavior.
     """
 
     cdef:
-        unsigned short int rgb_bytesize = 3
-        unsigned short int rgba_bytesize = 4
-        int buffer_size = w * h * rgb_bytesize
-        int new_size = w * h * rgba_bytesize
+        Py_ssize_t rgb_bytesize = 3        # bytes per pixel in BGR input
+        Py_ssize_t rgba_bytesize = 4       # bytes per pixel in RGBA output
+        Py_ssize_t pixels = w * h          # total number of pixels
+        Py_ssize_t buffer_size = pixels * rgb_bytesize
+        Py_ssize_t new_size = pixels * rgba_bytesize
 
     if w <= 0 or h <= 0:
         raise ValueError("Width and height must be positive integers.")
 
-    if len(bgr_buffer) != buffer_size:
-        raise ValueError("bgr_buffer size does not match expected dimensions.")
+    if len(rgb_buffer) != buffer_size:
+        raise ValueError("rgb_buffer size does not match expected dimensions.")
 
-    if len(alpha_channel) != w * h:
+    if len(alpha_channel) != pixels:
         raise ValueError("alpha_channel size does not match expected dimensions.")
 
     if len(output_rgba_buffer) != new_size:
         raise ValueError("output_rgba_buffer size does not match expected dimensions.")
 
     cdef:
-        unsigned char [::1] transposed_buffer = numpy.empty(new_size, dtype=uint8)
-        int i=0, j=0
-        int alpha_index, index
-        int rgba_index
-        int h4 = h * rgba_bytesize
-        int transposed_index
+        unsigned char[::1] transposed_buffer
+        Py_ssize_t i, j
+        Py_ssize_t index, rgba_index
+
+    if transpose_output:
+        transposed_buffer = numpy.empty(new_size, order = 'C', dtype = uint8)
 
     with nogil:
 
-        for i in prange(0, buffer_size, rgb_bytesize, schedule=SCHEDULE, num_threads=THREADS):
+        # For each pixel, copy 3 bytes (BGR) and append 1 byte (alpha)
+        for i in prange(pixels, schedule=SCHEDULE, num_threads=THREADS):
+            index = i * rgb_bytesize
+            rgba_index = i * rgba_bytesize
 
-            alpha_index = i // rgb_bytesize
-            rgba_index = alpha_index * rgba_bytesize
+            memcpy(
+                &output_rgba_buffer[rgba_index],
+                &rgb_buffer[index],
+                rgb_bytesize
+            )
+            output_rgba_buffer[ rgba_index + 3 ] = alpha_channel[ i ]
+            # memcpy(
+            #     &output_rgba_buffer[rgba_index + 3],
+            #     &alpha_channel[i],
+            #     1
+            # )
 
-            memcpy(&output_rgba_buffer[ rgba_index ], &bgr_buffer[ i ], 3)
-            output_rgba_buffer[ rgba_index + 3 ] = alpha_channel[ alpha_index ]
-
+        # If requested, transpose pixel positions: (j, i) -> (i, j)
         if transpose_output:
-            for i in prange(0, h4, 4, schedule=SCHEDULE, num_threads=THREADS):
-                for j in range(0, w):
-                    index = i + (h4 * j)
-                    transposed_index = (j * 4) + (i * w)
-                    memcpy(&transposed_buffer[ transposed_index ], &output_rgba_buffer[ index ], 4)
+            for i in prange(h, schedule=SCHEDULE, num_threads=THREADS):
+                for j in range(w):
+                    memcpy(
+                        &transposed_buffer[(i * w + j) * rgba_bytesize],
+                        &output_rgba_buffer[(j * h + i) * rgba_bytesize],
+                        rgba_bytesize
+                    )
 
     return transposed_buffer if transpose_output else output_rgba_buffer
 
 
 
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3393,61 +4956,126 @@ cpdef unsigned char[::1] combine_rgba_buffers(
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef inline float [:, :] normalize_2d_array(const unsigned char [:, :] array2d):
-
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cpdef inline float[:, :] normalize_2d(const unsigned char[:, :] array2d):
     """
-    Normalize a 2D array of unsigned 8-bit integers (uint8) 
-    to floating-point values in the range [0, 1].
+    Normalize a 2D uint8 array to float32 values in the range [0.0, 1.0].
 
-    This function takes a 2D array with shape (width, height) containing uint8 values (0-255) and 
-    converts it into a MemoryViewSlice (2D array) of floats, where each value is rescaled to the range [0, 1].
+    This function converts an input 2D array of unsigned bytes (0–255)
+    into a float32 array by multiplying each element by 1/255.
 
-    Parameters:
-    -----------
-    array2d : memoryview (unsigned char[:, :])
-        A 2D array of shape (width, height) containing uint8 values representing pixel intensities.
+    Parameters
+    ----------
+    array2d : const unsigned char[:, :]
+        Input 2D memoryview (typically uint8 image or grayscale data).
 
-    Returns:
-    --------
-    memoryview (float[:, :])
-        A 2D array of shape (width, height) with float values normalized to the range [0, 1].
-
-    Raises:
+    Returns
     -------
-    ValueError:
-        - If the input array does not have exactly two dimensions.
+    float[:, :]
+        A newly allocated 2D float32 memoryview with normalized values.
 
-    Notes:
+    Raises
     ------
-    - Uses `prange` with OpenMP for parallelized operations to improve performance.
-    - Performs element-wise normalization using the constant `ONE_255 = 1/255.0`.
-    - Designed for fast image processing and machine learning applications.
+    ValueError
+        If the input array is not 2-dimensional.
+
+    Notes
+    -----
+    - This function allocates a new output array.
+    - The actual computation is delegated to a low-level Cython function
+      (`norm_2darray_c`) for performance.
+    - Bounds checking and safety checks are disabled for speed.
     """
 
     cdef:
-        Py_ssize_t w, h
+        Py_ssize_t w, h  # Dimensions of the input array
 
+    # Validate and extract shape
     try:
-        w, h = <object>array2d.shape[ 0 ], <object>array2d.shape[ 1 ]
+        w, h = array2d.shape[0], array2d.shape[1]
+    except (ValueError, IndexError):
+        raise ValueError(
+            '\nArray shape not understood. Only 2D array shape (w, h) is supported.'
+        )
 
-    except (ValueError, IndexError) as e:
-        raise ValueError('\nArray shape not understood. Only 2d array shape (w, h) are compatible.')
+    # Allocate output array (float32)
+    cdef float[:, :] norm_array = numpy.empty((w, h), float32)
+
+    # Delegate computation to optimized C-level function
+    return normalize_2d_c(w, h, norm_array, array2d)
+
+
+@cython.optimize.unpack_method_calls(True)
+@cython.binding(False)
+@cython.boundscheck(False)
+@cython.wraparound(False)
+@cython.nonecheck(False)
+@cython.cdivision(True)
+@cython.profile(False)
+@cython.initializedcheck(False)
+@cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline float[:, :] normalize_2d_c(
+    const Py_ssize_t w,
+    const Py_ssize_t h,
+    float[:, :] normalized_array,
+    const unsigned char[:, :] array2d
+) nogil:
+    """
+    Low-level parallel normalization kernel.
+
+    Performs element-wise normalization:
+        normalized_array[i, j] = array2d[i, j] * ONE_255
+
+    Parameters
+    ----------
+    w : Py_ssize_t
+        Width (number of rows).
+    h : Py_ssize_t
+        Height (number of columns).
+    normalized_array : float[:, :]
+        Preallocated output array (float32).
+    array2d : const unsigned char[:, :]
+        Input array (uint8 values).
+
+    Returns
+    -------
+    float[:, :]
+        The normalized output array (same reference as input buffer).
+
+    Notes
+    -----
+    - Runs without the GIL for maximum performance.
+    - Uses `prange` for parallelization across rows.
+    - Assumes:
+        * Input is valid and correctly shaped.
+        * Memory is properly allocated and contiguous.
+    - No bounds checking or safety checks are performed.
+    - `ONE_255` should be defined as (1.0 / 255.0f).
+    """
 
     cdef:
-        int i = 0, j = 0
-        float [:, :] normalized_array = numpy.empty((w, h), numpy.float32)
+        int i = 0, j = 0  # Loop indices
 
+    # Parallel loop over rows
     with nogil:
         for i in prange(w, schedule=SCHEDULE, num_threads=THREADS):
+            # Iterate over columns
             for j in range(h):
-
-                normalized_array[i, j] =array2d[i, j] * ONE_255
+                # Normalize pixel value to [0, 1]
+                normalized_array[i, j] = array2d[i, j] * ONE_255
 
     return normalized_array
 
 
 
-
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3456,36 +5084,49 @@ cpdef inline float [:, :] normalize_2d_array(const unsigned char [:, :] array2d)
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cpdef object generate_spectrum_surface(int width, int height, float gamma=1.0):
-
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cpdef object render_visible_spectrum(const int width, const int height, float gamma=1.0):
     """
-    Create a pygame surface displaying the light spectrum 380-750 nm
+    Create a Pygame surface displaying the visible light spectrum (380–750 nm).
 
-    Color   Wavelength(nm) Frequency(THz)
-    Red     620-750        484-400
-    Orange  590-620        508-484
-    Yellow  570-590        526-508
-    Green   495-570        606-526
-    Blue    450-495        668-606
-    Violet  380-450        789-668
+    This is a Python-exposed wrapper around the low-level Cython implementation
+    `generate_spectrum_surface_c`, which performs the actual computation.
 
-    :param width: 
-        integer; w of the image
-    
-    :param height: 
-        integer; h of the image
-    
-    :param gamma: 
-        float; gamma value 
-    
-    :return: 
-        Return a pygame surface 24-bit (w, h) converted for fast blit 
+    The spectrum is generated by mapping wavelengths in the visible range
+    to RGB values and constructing a horizontal gradient.
 
+    Visible spectrum reference:
+        Red     : 620–750 nm
+        Orange  : 590–620 nm
+        Yellow  : 570–590 nm
+        Green   : 495–570 nm
+        Blue    : 450–495 nm
+        Violet  : 380–450 nm
+
+    Parameters
+    ----------
+    width : int
+        Width of the output surface.
+    height : int
+        Height of the output surface.
+    gamma : float, optional
+        Gamma correction factor controlling brightness (default = 1.0).
+
+    Returns
+    -------
+    pygame.Surface
+        24-bit RGB surface of size (width, height), scaled for display.
     """
 
-    return generate_spectrum_surface_c(width, height, gamma)
+    # Delegate to optimized Cython implementation
+    return render_visible_spectrum_c(width, height, gamma)
 
 
+
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3494,69 +5135,102 @@ cpdef object generate_spectrum_surface(int width, int height, float gamma=1.0):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cdef object generate_spectrum_surface_c(int width, int height, float gamma=1.0):
+@cython.optimize.use_switch(True)
+@cython.inline
+@cython.final
+cdef inline object render_visible_spectrum_c(
+        const int width,
+        const int height,
+        float gamma=1.0
+):
     """
-    Generate a Pygame surface displaying the visible light spectrum (380-750 nm).
+    Generate a Pygame surface representing the visible light spectrum.
 
-    This function creates an image representation of the electromagnetic spectrum in the 
-    visible range, mapping wavelengths (in nanometers) to their corresponding RGB colors.
-    
-    ### Visible Light Spectrum:
-    | Color   | Wavelength (nm) | Frequency (THz)|
-    |---------|----------------|-----------------|
-    | Red     | 620-750        | 484-400         |
-    | Orange  | 590-620        | 508-484         |
-    | Yellow  | 570-590        | 526-508         |
-    | Green   | 495-570        | 606-526         |
-    | Blue    | 450-495        | 668-606         |
-    | Violet  | 380-450        | 789-668         |
-    
-    ### Parameters:
-    - **width** (*int*): Width of the generated image.
-    - **height** (*int*): Height of the generated image.
-    - **gamma** (*float*, optional): Gamma correction value (default is `1.0`), which 
-      adjusts brightness and contrast.
-    
-    ### Returns:
-    - **Pygame Surface**: A 24-bit Pygame surface (`(width, height)`) optimized for fast rendering.
-    
-    ### Notes:
-    - Uses parallel computation (`prange`) with OpenMP for efficient processing.
-    - Maps each wavelength to an RGB color using `wavelength_to_rgb()`.
-    - The generated surface is rescaled to the requested `(width, height)`.
+    This function creates a horizontal color gradient where each column
+    corresponds to a wavelength linearly mapped from 380 nm to 750 nm.
+    The generated spectrum is computed once as a single row and then
+    replicated vertically to fill the image.
+
+    Parameters
+    ----------
+    width : int
+        Width of the output surface (number of wavelength samples).
+    height : int
+        Height of the output surface.
+    gamma : float, optional
+        Gamma correction applied during wavelength to RGB conversion.
+        Default is 1.0.
+
+    Returns
+    -------
+    pygame.Surface
+        A 24-bit RGB surface of size (width, height).
+
+    Notes
+    -----
+    - Uses parallel loops (`prange`) for performance.
+    - Assumes `wavelength_to_rgb` is safe to call without the GIL.
+    - Each pixel column corresponds to one wavelength sample.
+    - The spectrum is generated directly at the requested resolution
+      (no post-scaling).
     """
 
     cdef:
-        int i, k  # Loop variables
-        rgb_color_int rgb_c  # Structure to hold RGB color values
-        unsigned char [:, :, :] spectrum_array = numpy.empty((370, 1, 3), numpy.uint8)
-        # Create a NumPy array to store RGB values for wavelengths (380-750 nm = 370 values)
+        int i
+        rgb_color_int rgb_c
 
+        # Minimum wavelength (nm) and total visible range
+        float wl_min = 380.0
+        float wl_range = 370.0  # 750 - 380
+
+        # Number of bytes per row (RGB = 3 bytes per pixel)
+        unsigned int row = width * 3
+
+        # Buffer storing one horizontal line of the spectrum
+        unsigned char[::1] line = numpy.empty(row, dtype=numpy.uint8)
+
+        # Full image buffer (height × row)
+        unsigned char[::1] visible_spectrum = numpy.empty(
+            height * row,
+            dtype=numpy.uint8
+        )
+
+        # Pointer for fast memory access when writing RGB values
+        unsigned char* p1
+
+        # Current wavelength value
+        float wavelength
+
+    # Compute the spectrum row and replicate it vertically
     with nogil:
-        # Iterate over the wavelength range from 380 nm to 750 nm
-        for i in prange(380, 750, schedule=SCHEDULE, num_threads=THREADS):
-          rgb_c = wavelength_to_rgb(i, gamma)  # Convert wavelength to RGB values
-          k = i - 380  # Normalize index to fit within the array range (0-369)
 
-          # Store RGB values in the array (single-column format)
-          spectrum_array[k, 0, 0] = rgb_c.r  # Red channel
-          spectrum_array[k, 0, 1] = rgb_c.g  # Green channel
-          spectrum_array[k, 0, 2] = rgb_c.b  # Blue channel
+        # Generate one row where each column maps to a wavelength
+        for i in prange(width, schedule=SCHEDULE, num_threads=THREADS):
 
-          # Duplicate the RGB values for an additional row (for future expansion if needed)
-          spectrum_array[k, 1, 0] = rgb_c.r
-          spectrum_array[k, 1, 1] = rgb_c.g
-          spectrum_array[k, 1, 2] = rgb_c.b
+            # Linearly map pixel index to wavelength in [380, 750] nm
+            # Note: assumes width > 1 to avoid division by zero
+            wavelength = wl_min + (i / <float>(width - 1)) * wl_range
 
-    # Convert the NumPy array to a Pygame surface
-    surface = make_surface(asarray(spectrum_array))
+            # Convert wavelength to RGB color
+            rgb_c = wavelength_to_rgb(<int>wavelength, gamma)
 
-    # Scale the surface to match the requested width and height
-    surface = scale(surface, (width, height)).convert()
+            # Write RGB values into the row buffer
+            p1 = &line[i * 3]
 
-    return surface  # Return the final Pygame surface
+            p1[0] = rgb_c.r
+            p1[1] = rgb_c.g
+            p1[2] = rgb_c.b
+
+        # Copy the computed row into each line of the output image
+        for i in prange(height):
+            memcpy(&visible_spectrum[i * row], &line[0], row)
+
+    # Create a Pygame surface from the raw RGB buffer
+    return frombuffer(visible_spectrum, (width, height), "RGB")
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3565,6 +5239,10 @@ cdef object generate_spectrum_surface_c(int width, int height, float gamma=1.0):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
 cdef bint get_image_format(surface_):
     """
     Determines whether the given Pygame surface is in a 32-bit (RGBA) format.
@@ -3607,6 +5285,8 @@ cdef bint get_image_format(surface_):
     return False
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3615,7 +5295,11 @@ cdef bint get_image_format(surface_):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cdef bint is_type_memoryview(object object_):
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline bint is_type_memoryview(object object_):
     """
     Checks if the given object is of the `memoryview` type.
 
@@ -3650,6 +5334,8 @@ cdef bint is_type_memoryview(object object_):
     return False  # Return False if it's not a memoryview type
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3658,7 +5344,11 @@ cdef bint is_type_memoryview(object object_):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cdef bint is_uint8(rgb_array):
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline bint is_uint8(rgb_array):
     """
     Checks if the given array has the `uint8` data type.
 
@@ -3708,6 +5398,8 @@ cdef bint is_uint8(rgb_array):
     return False
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3716,7 +5408,11 @@ cdef bint is_uint8(rgb_array):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cdef bint is_float32(rgb_array):
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline bint is_float32(rgb_array):
     """
     Checks if the given array has the `float32` data type.
 
@@ -3767,6 +5463,8 @@ cdef bint is_float32(rgb_array):
     return False
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3775,7 +5473,11 @@ cdef bint is_float32(rgb_array):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cdef bint is_float64(rgb_array):
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline bint is_float64(rgb_array):
     """
     Checks if the given array has the `float64` data type.
 
@@ -3830,6 +5532,8 @@ cdef bint is_float64(rgb_array):
 
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3838,7 +5542,11 @@ cdef bint is_float64(rgb_array):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
-cdef bint is_int32(rgb_array):
+@cython.optimize.use_switch(True)
+@cython.cfunc
+@cython.inline
+@cython.final
+cdef inline bint is_int32(rgb_array):
     """
     Checks if the given array has the `int32` data type.
 
@@ -3893,6 +5601,8 @@ cdef bint is_int32(rgb_array):
 # ************* SORTING ALGORITHM FOR MEDIAN FILTER
 
 
+
+@cython.optimize.unpack_method_calls(True)
 @cython.binding(False)
 @cython.boundscheck(False)
 @cython.wraparound(False)
@@ -3901,15 +5611,18 @@ cdef bint is_int32(rgb_array):
 @cython.profile(False)
 @cython.initializedcheck(False)
 @cython.exceptval(check=False)
+@cython.optimize.use_switch(True)
 @cython.cfunc
+@cython.inline
+@cython.final
 cpdef inline void bubble_sort(unsigned char [::1] nums, const unsigned int size) nogil:
     """
-    Sorts an array of unsigned chars (e.g., bytes or pixel values) 
+    Sorts an array of unsigned chars (e.g., bytes or pixel values)
     using the bubble sort algorithm.
 
     The function iteratively compares adjacent elements of the array
      and swaps them if they are in the wrong order,
-    continuing this process until the array is fully sorted. 
+    continuing this process until the array is fully sorted.
     The algorithm stops when no swaps are made during a complete pass.
 
     Parameters
@@ -3933,11 +5646,11 @@ cpdef inline void bubble_sort(unsigned char [::1] nums, const unsigned int size)
     >>> bubble_sort(nums, len(nums))
     >>> print(nums)
     bytearray(b'\x01\x02\x03\x04\x05')
-    
+
     Notes
     -----
     This is an in-place sorting algorithm, meaning it modifies the original array.
-    Bubble sort is not the most efficient sorting algorithm, 
+    Bubble sort is not the most efficient sorting algorithm,
     but it is simple to implement.
 
     The algorithm runs in O(n^2) time in the worst and average cases,
@@ -3960,247 +5673,277 @@ cpdef inline void bubble_sort(unsigned char [::1] nums, const unsigned int size)
         for i in range(last_swapped):
             p  = &nums[i]
             # If the current element is greater than the next, swap them
-            if p[0] > (p + 1)[0]:
-                p[0], (p + 1)[0] = (p + 1)[0], p[0]
+            if p[0] > p[1]:
+                p[0], p[1] = p[1], p[0]
                 swapped = True
                 last_swapped = i  # Update the last swapped index
 
 
+#
+#
+# @cython.optimize.unpack_method_calls(True)
+# @cython.binding(False)
+# @cython.boundscheck(False)
+# @cython.wraparound(False)
+# @cython.nonecheck(False)
+# @cython.cdivision(True)
+# @cython.profile(False)
+# @cython.initializedcheck(False)
+# @cython.exceptval(check=False)
+# @cython.optimize.use_switch(True)
+# @cython.cfunc
+# @cython.inline
+# @cython.final
+# cpdef inline void insertion_sort(unsigned char [::1] nums, const unsigned int size) nogil:
+#     """
+#     Sorts an array of unsigned char elements using the Insertion Sort algorithm.
+#
+#     Insertion sort iterates through the array and picks each element one by one,
+#     inserting it into the sorted portion of the array, shifting the other elements
+#     accordingly. This implementation uses parallel processing for improved performance.
+#
+#     Example usage:
+#     nums = bytearray([5, 2, 9, 1, 5, 6])
+#     insertion_sort(nums, len(nums))
+#
+#     :param nums:
+#         A 1D numpy array or memory view of unsigned char (uint8) elements,
+#         representing the array to be sorted.
+#
+#     :param size:
+#         The size of the array `nums`. It specifies the number of elements in the array.
+#
+#     :return:
+#         This function does not return any value; it sorts the array in-place.
+#     """
+#
+#     cdef:
+#         int i, j               # Loop variables for iterating through the array
+#         unsigned char item_to_insert  # The current item being inserted into the sorted portion
+#
+#     # Iterate through the array starting from the second element (index 1)
+#     for i in prange(1, size, schedule=SCHEDULE, num_threads=THREADS):
+#         item_to_insert = nums[i]  # Store the current item to be inserted
+#
+#         j = i - 1  # Start comparing the item with the previous elements
+#         # Find the correct position for the item by shifting larger elements
+#         while j >= 0 and nums[j] > item_to_insert:
+#             nums[j + 1] = nums[j]  # Shift the larger element to the right
+#             j = j - 1  # Move to the next element
+#
+#         # Insert the item into its correct position
+#         nums[j + 1] = item_to_insert
+#
+#
+#
+#
+#
+# @cython.optimize.unpack_method_calls(True)
+# @cython.binding(False)
+# @cython.boundscheck(False)
+# @cython.wraparound(False)
+# @cython.nonecheck(False)
+# @cython.cdivision(True)
+# @cython.profile(False)
+# @cython.initializedcheck(False)
+# @cython.exceptval(check=False)
+# @cython.optimize.use_switch(True)
+# @cython.cfunc
+# @cython.inline
+# @cython.final
+# # There are different ways to do a Quick Sort partition, this implements the
+# # Hoare partition scheme. Tony Hoare also created the Quick Sort algorithm.
+# cpdef inline int partition_cython(unsigned char [::1] nums, const unsigned int low, const unsigned int high) nogil:
+#     """
+#     Partition function for quicksort algorithm.
+#
+#     This function selects a pivot element and partitions the input array
+#     `nums` such that all elements less than the pivot are moved to its left,
+#     and all elements greater than the pivot are moved to its right. It returns
+#     the index of the partition point.
+#
+#     :param nums: 1D memoryview of unsigned char values (input array).
+#     :param low: The starting index of the subarray to be partitioned.
+#     :param high: The ending index of the subarray to be partitioned.
+#     :return: The index of the partition point.
+#     """
+#     cdef:
+#         unsigned int pivot  # Pivot element for partitioning
+#         int i, j   # Indices used for scanning the array
+#
+#     pivot = nums[(low + high) >> 1]  # Choose the middle element as pivot
+#     i = low - 1
+#     j = high + 1
+#
+#     while True:
+#         # Move `i` to the right until an element >= pivot is found
+#         i += 1
+#         while nums[i] < pivot:
+#             i += 1
+#
+#         # Move `j` to the left until an element <= pivot is found
+#         j -= 1
+#         while nums[j] > pivot:
+#             j -= 1
+#
+#         # If pointers meet or cross, return partition index
+#         if i >= j:
+#             return j
+#
+#         # Swap elements at i and j to ensure correct partitioning
+#         nums[i], nums[j] = nums[j], nums[i]
+#
+#
+#
+#
+# @cython.optimize.unpack_method_calls(True)
+# @cython.binding(False)
+# @cython.boundscheck(False)
+# @cython.wraparound(False)
+# @cython.nonecheck(False)
+# @cython.cdivision(True)
+# @cython.profile(False)
+# @cython.initializedcheck(False)
+# @cython.exceptval(check=False)
+# @cython.optimize.use_switch(True)
+# @cython.cfunc
+# @cython.inline
+# @cython.final
+# cpdef inline void _quick_sort(unsigned char [::1] items, unsigned int low, unsigned int high) nogil:
+#     """
+#     In-place quicksort implementation for an array of unsigned char values.
+#
+#     This function recursively sorts the array `items` by selecting a pivot and partitioning
+#     the array such that elements smaller than the pivot move to the left and larger elements
+#     move to the right.
+#
+#     Optimized to reduce recursion depth by sorting the smaller partition first.
+#
+#     :param items: 1D memoryview of unsigned char values (input array).
+#     :param low: The starting index of the subarray to be sorted.
+#     :param high: The ending index of the subarray to be sorted.
+#     """
+#     cdef int split_index
+#
+#     while low < high:
+#         # Partition the array and get the pivot index
+#         split_index = partition_cython(items, low, high)
+#
+#         # Recur on the smaller half to minimize recursion depth
+#         if split_index - low < high - split_index:
+#             _quick_sort(items, low, split_index)  # Sort left half first
+#             low = split_index + 1  # Move to sorting the right half
+#         else:
+#             _quick_sort(items, split_index + 1, high)  # Sort right half first
+#             high = split_index  # Move to sorting the left half
+#
+#
+#
+# @cython.optimize.unpack_method_calls(True)
+# @cython.binding(False)
+# @cython.boundscheck(False)
+# @cython.wraparound(False)
+# @cython.nonecheck(False)
+# @cython.cdivision(True)
+# @cython.profile(False)
+# @cython.initializedcheck(False)
+# @cython.exceptval(check=False)
+# @cython.optimize.use_switch(True)
+# @cython.cfunc
+# @cython.inline
+# @cython.final
+# cpdef inline void heapify(unsigned char [::1] nums, const unsigned int heap_size, unsigned int root_index) nogil:
+#     """
+#     Ultra-optimized iterative heapify function for maintaining the max heap property.
+#
+#     This function “sifts down” the value at the given root index so that the subtree
+#     rooted at that index becomes a valid max heap. It is assumed that the subtrees
+#     below are already valid heaps. For full heapsort, make sure to build the heap by
+#     calling this function on all non-leaf nodes in reverse order.
+#
+#     :param nums: 1D memoryview of unsigned char values representing the heap.
+#     :param heap_size: The number of elements in the heap.
+#     :param root_index: The index of the root node of the subtree to heapify.
+#     """
+#
+#     cdef int largest, left_child, right_child
+#     cdef unsigned char temp
+#     cdef unsigned char* arr = &nums[0]  # Use raw pointer for faster access
+#
+#     temp = arr[root_index]  # Store the original root value
+#
+#     while True:
+#         left_child = (root_index << 1) + 1  # Compute left child index: 2 * root_index + 1
+#         if left_child >= heap_size:
+#             break  # No children exist; stop
+#
+#         # Assume left child is the largest candidate
+#         largest = left_child
+#         right_child = left_child + 1  # Right child index
+#
+#         # More robust: compare right child with the current largest candidate
+#         if right_child < heap_size and arr[right_child] > arr[largest]:
+#             largest = right_child
+#
+#         # If the root's value is larger than or equal to the largest child's value, we're done
+#         if temp >= arr[largest]:
+#             break
+#
+#         # Move the larger child up
+#         arr[root_index] = arr[largest]
+#         root_index = largest  # Continue sifting down from the child position
+#
+#     # Place the original root value into its correct position
+#     arr[root_index] = temp
+#
 
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cpdef inline void insertion_sort(unsigned char [::1] nums, const unsigned int size) nogil:
-    """
-    Sorts an array of unsigned char elements using the Insertion Sort algorithm.
-
-    Insertion sort iterates through the array and picks each element one by one,
-    inserting it into the sorted portion of the array, shifting the other elements
-    accordingly. This implementation uses parallel processing for improved performance.
-
-    Example usage:
-    nums = bytearray([5, 2, 9, 1, 5, 6])
-    insertion_sort(nums, len(nums))
-
-    :param nums:
-        A 1D numpy array or memory view of unsigned char (uint8) elements,
-        representing the array to be sorted.
-
-    :param size:
-        The size of the array `nums`. It specifies the number of elements in the array.
-
-    :return:
-        This function does not return any value; it sorts the array in-place.
-    """
-
-    cdef:
-        int i, j               # Loop variables for iterating through the array
-        unsigned char item_to_insert  # The current item being inserted into the sorted portion
-
-    # Iterate through the array starting from the second element (index 1)
-    for i in prange(1, size, schedule=SCHEDULE, num_threads=THREADS):
-        item_to_insert = nums[i]  # Store the current item to be inserted
-
-        j = i - 1  # Start comparing the item with the previous elements
-        # Find the correct position for the item by shifting larger elements
-        while j >= 0 and nums[j] > item_to_insert:
-            nums[j + 1] = nums[j]  # Shift the larger element to the right
-            j = j - 1  # Move to the next element
-
-        # Insert the item into its correct position
-        nums[j + 1] = item_to_insert
 
 
 
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-# There are different ways to do a Quick Sort partition, this implements the
-# Hoare partition scheme. Tony Hoare also created the Quick Sort algorithm.
-cpdef inline int partition_cython(unsigned char [::1] nums, const unsigned int low, const unsigned int high) nogil:
-    """
-    Partition function for quicksort algorithm.
-
-    This function selects a pivot element and partitions the input array
-    `nums` such that all elements less than the pivot are moved to its left,
-    and all elements greater than the pivot are moved to its right. It returns
-    the index of the partition point.
-
-    :param nums: 1D memoryview of unsigned char values (input array).
-    :param low: The starting index of the subarray to be partitioned.
-    :param high: The ending index of the subarray to be partitioned.
-    :return: The index of the partition point.
-    """
-    cdef:
-        unsigned int pivot  # Pivot element for partitioning
-        int i, j   # Indices used for scanning the array
-
-    pivot = nums[(low + high) >> 1]  # Choose the middle element as pivot
-    i = low - 1
-    j = high + 1
-
-    while True:
-        # Move `i` to the right until an element >= pivot is found
-        i += 1
-        while nums[i] < pivot:
-            i += 1
-
-        # Move `j` to the left until an element <= pivot is found
-        j -= 1
-        while nums[j] > pivot:
-            j -= 1
-
-        # If pointers meet or cross, return partition index
-        if i >= j:
-            return j
-
-        # Swap elements at i and j to ensure correct partitioning
-        nums[i], nums[j] = nums[j], nums[i]
-
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cpdef inline void _quick_sort(unsigned char [::1] items, unsigned int low, unsigned int high) nogil:
-    """
-    In-place quicksort implementation for an array of unsigned char values.
-
-    This function recursively sorts the array `items` by selecting a pivot and partitioning
-    the array such that elements smaller than the pivot move to the left and larger elements
-    move to the right.
-
-    Optimized to reduce recursion depth by sorting the smaller partition first.
-
-    :param items: 1D memoryview of unsigned char values (input array).
-    :param low: The starting index of the subarray to be sorted.
-    :param high: The ending index of the subarray to be sorted.
-    """
-    cdef int split_index
-
-    while low < high:
-        # Partition the array and get the pivot index
-        split_index = partition_cython(items, low, high)
-
-        # Recur on the smaller half to minimize recursion depth
-        if split_index - low < high - split_index:
-            _quick_sort(items, low, split_index)  # Sort left half first
-            low = split_index + 1  # Move to sorting the right half
-        else:
-            _quick_sort(items, split_index + 1, high)  # Sort right half first
-            high = split_index  # Move to sorting the left half
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cpdef inline void heapify(unsigned char [::1] nums, const unsigned int heap_size, unsigned int root_index) nogil:
-    """
-    Ultra-optimized iterative heapify function for maintaining the max heap property.
-
-    This function “sifts down” the value at the given root index so that the subtree
-    rooted at that index becomes a valid max heap. It is assumed that the subtrees 
-    below are already valid heaps. For full heapsort, make sure to build the heap by 
-    calling this function on all non-leaf nodes in reverse order.
-
-    :param nums: 1D memoryview of unsigned char values representing the heap.
-    :param heap_size: The number of elements in the heap.
-    :param root_index: The index of the root node of the subtree to heapify.
-    """
-
-    cdef int largest, left_child, right_child
-    cdef unsigned char temp
-    cdef unsigned char* arr = &nums[0]  # Use raw pointer for faster access
-
-    temp = arr[root_index]  # Store the original root value
-
-    while True:
-        left_child = (root_index << 1) + 1  # Compute left child index: 2 * root_index + 1
-        if left_child >= heap_size:
-            break  # No children exist; stop
-
-        # Assume left child is the largest candidate
-        largest = left_child
-        right_child = left_child + 1  # Right child index
-
-        # More robust: compare right child with the current largest candidate
-        if right_child < heap_size and arr[right_child] > arr[largest]:
-            largest = right_child
-
-        # If the root's value is larger than or equal to the largest child's value, we're done
-        if temp >= arr[largest]:
-            break
-
-        # Move the larger child up
-        arr[root_index] = arr[largest]
-        root_index = largest  # Continue sifting down from the child position
-
-    # Place the original root value into its correct position
-    arr[root_index] = temp
-
-
-
-
-
-@cython.binding(False)
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.nonecheck(False)
-@cython.cdivision(True)
-@cython.profile(False)
-@cython.initializedcheck(False)
-@cython.exceptval(check=False)
-cpdef inline void heap_sort(unsigned char [::1] nums, const unsigned int n) nogil:
-    """
-    Performs in-place heap sort on an array of unsigned char values.
-
-    This function first builds a max heap from the input array, ensuring the largest 
-    element is at the root. Then, it repeatedly extracts the maximum element 
-    (swaps it with the last element) and re-heapifies the reduced heap to maintain 
-    heap properties until the entire array is sorted.
-
-    Time Complexity:
-        - Heap construction: O(n)
-        - Extraction and re-heapification: O(n log n)
-        - Overall: O(n log n)
-
-    Space Complexity: O(1) (in-place sorting)
-
-    :param nums: 1D memoryview of unsigned char values to be sorted.
-    :param n: Number of elements in the array.
-    """
-    cdef int i
-
-    # Step 1: Build a max heap by heapifying all non-leaf nodes in reverse order
-    for i in range(n >> 1, -1, -1):  # Start from last non-leaf node down to root
-        heapify(nums, n, i)
-
-    # Step 2: Extract elements one by one from the heap
-    for i in range(n - 1, 0, -1):
-        # Swap the root (largest element) with the last element of the heap
-        nums[i], nums[0] = nums[0], nums[i]
-        
-        # Heapify the reduced heap to restore heap property
-        heapify(nums, i, 0)
-
+#
+# @cython.optimize.unpack_method_calls(True)
+# @cython.binding(False)
+# @cython.boundscheck(False)
+# @cython.wraparound(False)
+# @cython.nonecheck(False)
+# @cython.cdivision(True)
+# @cython.profile(False)
+# @cython.initializedcheck(False)
+# @cython.exceptval(check=False)
+# @cython.optimize.use_switch(True)
+# @cython.cfunc
+# @cython.inline
+# @cython.final
+# cpdef inline void heap_sort(unsigned char [::1] nums, const unsigned int n) nogil:
+#     """
+#     Performs in-place heap sort on an array of unsigned char values.
+#
+#     This function first builds a max heap from the input array, ensuring the largest
+#     element is at the root. Then, it repeatedly extracts the maximum element
+#     (swaps it with the last element) and re-heapifies the reduced heap to maintain
+#     heap properties until the entire array is sorted.
+#
+#     Time Complexity:
+#         - Heap construction: O(n)
+#         - Extraction and re-heapification: O(n log n)
+#         - Overall: O(n log n)
+#
+#     Space Complexity: O(1) (in-place sorting)
+#
+#     :param nums: 1D memoryview of unsigned char values to be sorted.
+#     :param n: Number of elements in the array.
+#     """
+#     cdef int i
+#
+#     # Step 1: Build a max heap by heapifying all non-leaf nodes in reverse order
+#     for i in range(n >> 1, -1, -1):  # Start from last non-leaf node down to root
+#         heapify(nums, n, i)
+#
+#     # Step 2: Extract elements one by one from the heap
+#     for i in range(n - 1, 0, -1):
+#         # Swap the root (largest element) with the last element of the heap
+#         nums[i], nums[0] = nums[0], nums[i]
+#
+#         # Heapify the reduced heap to restore heap property
+#         heapify(nums, i, 0)
+#

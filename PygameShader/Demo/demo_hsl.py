@@ -1,118 +1,270 @@
 """
-PygameShader CPU HSL
+===============================================================================
 
+                         PygameShader
+                      CPU HSL Color Shift Demo
 
+===============================================================================
+
+This example demonstrates the CPU-based `hsl_effect()` shader included with
+the PygameShader library.
+
+The shader performs a real-time HSL color transformation on a pygame surface.
+The image colors are modified by adjusting the hue, saturation and lightness
+components directly on the CPU.
+
+The effect is animated by continuously changing the HSL parameter, producing
+a smooth color cycling effect.
+
+The processing is performed entirely on the CPU using optimized Cython routines.
+No GPU, OpenGL, or hardware shader pipeline is required.
+
+## Algorithm
+
+1. Load the source image.
+2. Convert the surface to a compatible pixel format.
+3. Create a backup copy of the original image.
+4. Apply the HSL transformation in-place.
+5. Display the modified image.
+6. Restore the original image before the next frame.
+
+## Controls
+
+ESC
+Exit the demonstration.
+
+## Requirements
+
+- Python 3.x
+- pygame
+- PygameShader
+
+## Author
+
+Yoann Berenguer
+
+===============================================================================
 """
 
-try:
-    import numpy
-    from numpy import uint8
-except ImportError:
-    raise ImportError("\n<numpy> library is missing on your system."
-          "\nTry: \n   C:\\pip install numpy on a window command prompt.")
 
-# PYGAME IS REQUIRED
+# ---------------------------------------------------------------------------
+# Import pygame.
+# ---------------------------------------------------------------------------
 try:
     import pygame
-    from pygame import Surface, RLEACCEL, QUIT, K_SPACE, BLEND_RGB_ADD
-
+    from pygame import (
+        Surface,
+        RLEACCEL,
+        QUIT,
+        K_SPACE,
+        BLEND_RGB_ADD
+    )
 except ImportError:
-    raise ImportError("\n<Pygame> library is missing on your system."
-          "\nTry: \n   C:\\pip install pygame on a window command prompt.")
+    raise ImportError(
+        "\nLibrary is missing on your system."
+        "\nTry:\n    pip install pygame"
+    )
 
+# ---------------------------------------------------------------------------
+# Import the HSL shader.
+# ---------------------------------------------------------------------------
 try:
     from PygameShader.shader import hsl_effect
 except ImportError:
-    raise ImportError("\n<misc> library is missing on your system.")
+    raise ImportError(
+        "\nLibrary is missing on your system."
+    )
 
-
+# ---------------------------------------------------------------------------
+# Initialize pygame font.
+# ---------------------------------------------------------------------------
 pygame.font.init()
-font = pygame.font.SysFont("Arial", 15)
+font = pygame.font.SysFont(
+    "Arial",
+    15
+)
 
 
 def show_fps(screen_, fps_, avg_) -> list:
+    """
+    Display current and average FPS values.
 
-    """ Show framerate in upper left corner """
+    Parameters
+    ----------
+    screen_ : pygame.Surface
+        Destination display surface.
+    fps_ : float
+        Current FPS value.
+    avg_ : list
+        FPS history buffer.
 
-    fps = str(f"fps:{fps_:.3f}")
-    av = sum(avg_)/len(avg_) if len(avg_) > 0 else 0
-    fps_text = font.render(fps, True, pygame.Color("coral"))
-    screen_.blit(fps_text, (10, 0))
-    if av != 0:
-        av = str(f"avg:{av:.3f}")
-        avg_text = font.render(av, True, pygame.Color("coral"))
-        screen_.blit(avg_text, (100, 0))
+    Returns
+    -------
+    list
+        Updated FPS history.
+    """
+
+    fps_text = font.render(
+        f"fps:{fps_:.3f}",
+        True,
+        pygame.Color("coral")
+    )
+
+    screen_.blit(
+        fps_text,
+        (10, 0)
+    )
+
+    average = sum(avg_) / len(avg_) if avg_ else 0
+
+    if average:
+        avg_text = font.render(
+            f"avg:{average:.3f}",
+            True,
+            pygame.Color("coral")
+        )
+
+        screen_.blit(
+            avg_text,
+            (100, 0)
+        )
+
+    # Limit FPS history size.
     if len(avg_) > 200:
         avg_ = avg_[200:]
+
     return avg_
 
 
+# ---------------------------------------------------------------------------
+# Display configuration.
+# ---------------------------------------------------------------------------
 width = 800
 height = 600
 
-SCREENRECT = pygame.Rect(0, 0, width, height)
-SCREEN = pygame.display.set_mode(SCREENRECT.size)
+SCREENRECT = pygame.Rect(
+    0,
+    0,
+    width,
+    height
+)
+
+SCREEN = pygame.display.set_mode(
+    SCREENRECT.size
+)
 
 pygame.init()
 
-background = pygame.image.load('..//Assets//Parrot.jpg')
-background = pygame.transform.smoothscale(background, (width, height))
-background.convert(32, RLEACCEL)
-background.set_alpha(None)
+# ---------------------------------------------------------------------------
+# Load and prepare the source image.
+# ---------------------------------------------------------------------------
+try:
+    background = pygame.image.load(
+        "../Assets/Parrot.jpg"
+    ).convert()
+except FileNotFoundError:
+    raise FileNotFoundError(
+        "\nImage file Parrot.jpg is missing from the Assets directory."
+    )
 
+background = pygame.transform.smoothscale(
+    background,
+    (width, height)
+)
+
+
+# Keep a copy of the original image.
+# The shader modifies the working surface in-place.
 bck_copy = background.copy()
 
-FRAME = 0
+# ---------------------------------------------------------------------------
+# Application variables.
+# ---------------------------------------------------------------------------
+
 clock = pygame.time.Clock()
+
 avg = []
+
+# HSL animation speed and initial value.
 v = 0.001
 hsl = 0
-# TWEAKS
-cget_fps = clock.get_fps
-event_pump = pygame.event.pump
+
+# ---------------------------------------------------------------------------
+# Cache frequently used pygame functions.
+# This reduces attribute lookup overhead inside the main loop.
+# ---------------------------------------------------------------------------
+# event_pump = pygame.event.pump
 event_get = pygame.event.get
 get_key = pygame.key.get_pressed
-get_pos = pygame.mouse.get_pos
-flip = pygame.display.flip
 
 STOP_GAME = True
 
+# ---------------------------------------------------------------------------
+# Main application loop.
+# ---------------------------------------------------------------------------
 while STOP_GAME:
 
-    event_pump()
+    # event_pump()
 
     keys = get_key()
+
     for event in event_get():
 
+        # Exit application.
         if keys[pygame.K_ESCAPE]:
             STOP_GAME = False
             break
 
-        if event.type == pygame.MOUSEMOTION:
-            MOUSE_POS = event.pos
+    # Apply animated HSL color transformation.
+    # The effect modifies the image surface in-place.
+    hsl_effect(
+        background,
+        hsl
+    )
 
-    hsl_effect(background, hsl)
+    # Display processed image.
+    SCREEN.blit(
+        background,
+        (0, 0)
+    )
 
-    SCREEN.blit(background, (0, 0))
+    # Update FPS counter.
     t = clock.get_fps()
-    avg.append(t)
-    show_fps(SCREEN, t, avg)
-    pygame.display.flip()
-    clock.tick()
-    FRAME += 1
 
-    hsl += v
-    if hsl > 1.0:
-        hsl = 0.99
-        v *= -1
-    if hsl < 0.0:
-        hsl = 0.01
-        v *= -1
+    avg.append(t)
+
+    avg = show_fps(
+        SCREEN,
+        t,
+        avg
+    )
+
+    pygame.display.flip()
+
+    clock.tick()
+
+    # # Animate HSL parameter between 0 and 1.
+    hsl_speed = 0.5
+    hsl += hsl_speed * clock.get_time() / 1000.0
+    hsl %= 1.0
 
     pygame.display.set_caption(
-        "Test hsl %s fps, value %s (%sx%s)" %
-        (round(clock.get_fps(), 2), round(hsl, 2), width, height))
+        "Test HSL effect %.2f fps, value %.2f (%sx%s)"
+        % (
+            round(clock.get_fps(), 2),
+            round(hsl, 2),
+            width,
+            height
+        )
+    )
 
-    background = bck_copy.copy()
+    background.blit(
+        bck_copy,
+        (0, 0)
+    )
 
+
+# ---------------------------------------------------------------------------
+# Shutdown pygame.
+# ---------------------------------------------------------------------------
 pygame.quit()

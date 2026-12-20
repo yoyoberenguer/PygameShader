@@ -1,108 +1,244 @@
 """
-PygameShader WAVE DEMO
+===============================================================================
+                                PygameShader
+                             Wave Distortion Demo
+===============================================================================
+
+This example demonstrates the real-time wave distortion effect implemented
+by ``wave32()`` from the PygameShader library.
+
+The shader divides the image into square blocks and displaces each block
+according to a sine function, producing a dynamic ripple or water-wave
+animation.
+
+How it works
+------------
+1. Load a background image.
+2. Create a copy of the original image.
+3. Apply the wave shader to the copy.
+4. Display the distorted image.
+5. Restore the original copy for the next frame.
+6. Increase the wave phase to animate the effect.
+
+Controls
+--------
+ESC
+    Quit the demonstration.
+
+Requirements
+------------
+- Python 3.x
+- pygame
+- numpy
+- PygameShader
+
+Author
+------
+Yoann Berenguer
+===============================================================================
 """
+
 import math
 
+# ---------------------------------------------------------------------------
+# Import the wave shader.
+# ---------------------------------------------------------------------------
 try:
-    from PygameShader.shader import wave
+    from PygameShader.shader import wave32
 except ImportError:
-    raise ImportError("\n<PygameShader> library is missing on your system."
-          "\nTry: \n   C:\\pip install PygameShader on a window command prompt.")
+    raise ImportError(
+        "\nLibrary is missing on your system."
+        "\nTry:\n    pip install PygameShader"
+    )
 
+# ---------------------------------------------------------------------------
+# NumPy is required by PygameShader.
+# ---------------------------------------------------------------------------
 try:
     import numpy
     from numpy import uint8
 except ImportError:
-    raise ImportError("\n<numpy> library is missing on your system."
-          "\nTry: \n   C:\\pip install numpy on a window command prompt.")
+    raise ImportError(
+        "\nLibrary is missing on your system."
+        "\nTry:\n    pip install numpy"
+    )
 
-# PYGAME IS REQUIRED
+# ---------------------------------------------------------------------------
+# Import pygame.
+# ---------------------------------------------------------------------------
 try:
     import pygame
-    from pygame import Surface, RLEACCEL, QUIT, K_SPACE, BLEND_RGB_ADD
+    from pygame import (
+        Surface,
+        RLEACCEL,
+        QUIT,
+        K_SPACE,
+        BLEND_RGB_ADD,
+    )
     from pygame.transform import scale
 
 except ImportError:
-    raise ImportError("\n<Pygame> library is missing on your system."
-          "\nTry: \n   C:\\pip install pygame on a window command prompt.")
+    raise ImportError(
+        "\nLibrary is missing on your system."
+        "\nTry:\n    pip install pygame"
+    )
 
+# ---------------------------------------------------------------------------
+# Initialize pygame resources.
+# ---------------------------------------------------------------------------
+pygame.init()
 pygame.font.init()
+
+# Font used to display the current frame rate.
 font = pygame.font.SysFont("Arial", 15)
 
 
 def show_fps(screen_, fps_, avg_) -> list:
-    """ Show framerate in upper left corner """
+    """
+    Display the current and average frame rates.
+
+    Parameters
+    ----------
+    screen_ : pygame.Surface
+        Display surface.
+    fps_ : float
+        Current frame rate.
+    avg_ : list
+        List of previous frame rates used to compute the average.
+
+    Returns
+    -------
+    list
+        Updated FPS history.
+    """
 
     fps = str(f"CPU fps:{fps_:.3f}")
-    av = sum(avg_)/len(avg_) if len(avg_) > 0 else 0
+    av = sum(avg_) / len(avg_) if len(avg_) > 0 else 0
 
     fps_text = font.render(fps, True, pygame.Color("green"))
     screen_.blit(fps_text, (10, 0))
+
     if av != 0:
         av = str(f"avg:{av:.3f}")
         avg_text = font.render(av, True, pygame.Color("green"))
         screen_.blit(avg_text, (120, 0))
+
+    # Prevent the history from growing indefinitely.
     if len(avg_) > 200:
         avg_ = avg_[200:]
+
     return avg_
 
-# Set the display to 1024 x 768
+
+# ---------------------------------------------------------------------------
+# Display configuration.
+# ---------------------------------------------------------------------------
 WIDTH = 800
 HEIGHT = 600
-SCREEN = pygame.display.set_mode((WIDTH, HEIGHT), pygame.FULLSCREEN | pygame.SCALED, 32)
-SCREEN.convert(32, RLEACCEL)
-SCREEN.set_alpha(None)
-pygame.init()
 
-# Load the background image
+SCREEN = pygame.display.set_mode(
+    (WIDTH, HEIGHT),
+    pygame.FULLSCREEN | pygame.SCALED,
+    32
+)
+
+# ---------------------------------------------------------------------------
+# Load the background image.
+# ---------------------------------------------------------------------------
 try:
-    BACKGROUND = pygame.image.load("../Assets/background2.jpg").convert()
+    BACKGROUND = pygame.image.load("../Assets/px.png").convert_alpha()
+    # BACKGROUND = pygame.image.load("../Assets/Aliens.jpg").convert()
+
 except FileNotFoundError:
     raise FileNotFoundError(
-        '\nImage file background2.jpg is missing from the Assets directory.')
+        "\nImage file is missing from the Assets directory."
+    )
 
-BACKGROUND = pygame.transform.smoothscale(BACKGROUND, (WIDTH, HEIGHT))
+# Extra border added around the image so the wave displacement
+# remains visible without exposing empty pixels.
+offset_x = 90
+offset_y = 90
 
-image = BACKGROUND.copy()
-pygame.display.set_caption("demo wave effect")
+BACKGROUND = pygame.transform.smoothscale(
+    BACKGROUND,
+    (WIDTH + offset_x, HEIGHT + offset_y)
+)
 
-FRAME = 0
+# Working copy modified every frame.
+BCK_COPY = BACKGROUND.copy()
+
+pygame.display.set_caption("PygameShader - Wave Effect")
+
 CLOCK = pygame.time.Clock()
 GAME = True
 
+# Current wave phase in degrees.
 ANGLE = 0
+
+# History of measured frame rates.
 avg = []
 
+# Degrees-to-radians conversion factor.
+cvt = math.pi / 180.0
 
+# ---------------------------------------------------------------------------
+# Main loop.
+# ---------------------------------------------------------------------------
 while GAME:
 
-    pygame.event.pump()
+    # pygame.event.pump()
+
     for event in pygame.event.get():
 
         keys = pygame.key.get_pressed()
 
+        # Exit the demonstration.
         if keys[pygame.K_ESCAPE]:
             GAME = False
             break
 
-    wave(image, ANGLE * math.pi / 180.0, 12)
-    image = scale(image, (WIDTH + 90, HEIGHT + 90))
-    SCREEN.blit(image, (-50, -50))
+    # Clear the screen.
+    SCREEN.fill((80, 20, 20))
 
+    # Apply the wave distortion.
+    wave32(
+        BCK_COPY,
+        ANGLE * cvt,
+        12
+    )
+
+    # Draw the distorted image.
+    SCREEN.blit(
+        BCK_COPY,
+        (-offset_x, -offset_y)
+    )
+
+    # Display frame rate statistics.
     t = CLOCK.get_fps()
     avg.append(t)
     avg = show_fps(SCREEN, t, avg)
 
+    # Present the rendered frame.
     pygame.display.flip()
+
+    # Limit the loop to the monitor refresh rate.
     CLOCK.tick()
-    FRAME += 1
+
+    # Advance the wave phase.
     ANGLE += 5
     ANGLE %= 360
 
+    # Update the window title.
     pygame.display.set_caption(
-        "Test shader wave effect %s fps "
-        "(%sx%s)" % (round(CLOCK.get_fps(), 2), WIDTH, HEIGHT))
+        "Wave Shader Demo  %.2f FPS  (%dx%d)"
+        % (CLOCK.get_fps(), WIDTH, HEIGHT)
+    )
 
-    image = BACKGROUND.copy()
+    # Restore the original image before processing the next frame.
+    # The shader always works from an unmodified source image.
+    BCK_COPY = BACKGROUND.copy()
 
+# ---------------------------------------------------------------------------
+# Shutdown.
+# ---------------------------------------------------------------------------
 pygame.quit()
