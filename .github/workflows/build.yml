@@ -1,43 +1,72 @@
 
-name: Python 3.15 Build Test
+name: Build PygameShader
 
 on:
   push:
-    branches: [main, develop]
-  pull_request:
-    branches: [main, develop]
-  workflow_dispatch:
+    branches:
+      - main
+      - develop
 
-permissions:
-  contents: read
+  pull_request:
+    branches:
+      - main
+      - develop
+
+  workflow_dispatch:
 
 jobs:
   build:
+    name: Python ${{ matrix.python-version }} - ${{ matrix.pygame-package }}
+
     runs-on: windows-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python-version: "3.12"
+            pygame-package: pygame
+
+          - python-version: "3.13"
+            pygame-package: pygame
+
+          - python-version: "3.14"
+            pygame-package: pygame-ce
+
+          - python-version: "3.15"
+            pygame-package: pygame-ce
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v4
 
-      - name: Set up Python 3.15
-        uses: actions/setup-python@v7
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          python-version: '3.15'
+          python-version: ${{ matrix.python-version }}
 
-      - name: Configure MSVC
-        uses: ilammy/msvc-dev-cmd@v1
+      - name: Upgrade pip
+        run: python -m pip install --upgrade pip
+
+      - name: Install Pygame
+        run: python -m pip install ${{ matrix.pygame-package }}
+
+      - name: Install build dependencies
+        run: python -m pip install Cython numpy setuptools wheel build
 
       - name: Display environment
         run: |
           python --version
-          python -m pip --version
-          cl.exe
+          python -m pip show Cython
+          python -m pip show numpy
+          python -m pip show ${{ matrix.pygame-package }}
 
-      - name: Install build dependencies
-        run: |
-          python -m pip install --upgrade pip setuptools wheel
-          python -m pip install Cython numpy pygame-ce build cupy-cuda12x
+      - name: Build wheel and source distribution
+        run: python -m build
 
-      - name: Build wheel
-        run: |
-          python -m build --wheel --no-isolation
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: PygameShader-Python-${{ matrix.python-version }}
+          path: dist/
+

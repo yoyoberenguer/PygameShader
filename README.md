@@ -1,5 +1,7 @@
 # Pygame Shaders Library 
 
+[![Python 3.15 Build ](https://github.com/yoyoberenguer/PygameShader/actions/workflows/build.yml/badge.svg?branch=develop)](https://github.com/yoyoberenguer/PygameShader/actions/workflows/build.yml)
+
 <p align="left">
     <img src="https://github.com/yoyoberenguer/PygameShader/blob/main/PygameShaderLogo512x341.png?raw=true">
 </p>
