@@ -753,8 +753,9 @@ print(
     "nvcc --version\n"
 )
 
-print("\nReady to start PygameShader compilation.")
-print("Press CTRL+C to abort or ENTER to continue.")
+if os.environ.get("CI") != "true":
+    print("Ready to start PygameShader compilation.")
+    input("Press CTRL+C to abort or ENTER to continue.")
 
 try:
     input()
