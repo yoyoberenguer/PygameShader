@@ -31,7 +31,17 @@ To enable GPU acceleration, install PygameShader with its optional GPU dependenc
 pip install PygameShader==1.0.12[gpu]
 ```
 
+### Contributors
+
+Thanks to everyone who contributes to PygameShader!
+
+- ProfessorDragon (https://github.com/ProfessorDragon)
+
 ---
+
+<br><br>
+<br><br>
+
 
 <p align="left">
     <img src="https://github.com/yoyoberenguer/PygameShader/blob/main/zoom1.gif?raw=true">
