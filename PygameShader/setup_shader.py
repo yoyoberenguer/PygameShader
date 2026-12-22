@@ -754,14 +754,16 @@ print(
 )
 
 if os.environ.get("CI") != "true":
+
     print("Ready to start PygameShader compilation.")
     input("Press CTRL+C to abort or ENTER to continue.")
 
-try:
-    input()
-except KeyboardInterrupt:
-    print("\nCompilation cancelled by user.")
-    raise SystemExit(1)
+    try:
+        input()
+    except KeyboardInterrupt:
+        print("\nCompilation cancelled by user.")
+        raise SystemExit(1)
+
 
 print("\nStarting compilation...\n")
 
