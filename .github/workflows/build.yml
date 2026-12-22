@@ -62,7 +62,7 @@ jobs:
           python -m pip show ${{ matrix.pygame-package }}
 
       - name: Build wheel and source distribution
-        run: python -m build
+        run: python -m build --no-isolation
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
