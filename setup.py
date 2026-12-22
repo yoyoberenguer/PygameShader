@@ -43,6 +43,9 @@ import subprocess
 import shutil
 import re
 import msvcrt
+import os
+sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
+
 from config import THREAD_NUMBER, OPENMP, OPENMP_PROC, LANGUAGE, __VERSION__, TEST_VERSION
 
 try:

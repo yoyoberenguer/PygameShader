@@ -1,5 +1,0 @@
-numpy>=2.5.5
-pygame-ce>=2.5.8
-
-[gpu]
-cupy-cuda12x>=14.2.0

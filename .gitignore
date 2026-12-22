@@ -1,9 +1,23 @@
-﻿venv/
+﻿# Virtual environments
+venv/
+.venv/
+
+# IDE
 .idea/
+
 __pycache__/
+# Python packaging
 *.egg-info/
 build/
 dist/
+
+# Local configuration
 .pypirc
+
+# Compiled Python extensions
+*.pyd
+# Generated C++ files from Cython
+*.cpp
+
 
 
