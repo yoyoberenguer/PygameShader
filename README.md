@@ -1,10 +1,17 @@
 # Pygame Shaders Library 
 
-[![Python 3.15 Build ](https://github.com/yoyoberenguer/PygameShader/actions/workflows/build.yml/badge.svg?branch=develop)](https://github.com/yoyoberenguer/PygameShader/actions/workflows/build.yml)
-
 <p align="left">
     <img src="https://github.com/yoyoberenguer/PygameShader/blob/main/PygameShaderLogo512x341.png?raw=true">
 </p>
+
+[![Python 3.15 Build ](https://github.com/yoyoberenguer/PygameShader/actions/workflows/build.yml/badge.svg?branch=develop)](https://github.com/yoyoberenguer/PygameShader/actions/workflows/build.yml)
+<br>
+![GitHub stars](https://img.shields.io/github/stars/yoyoberenguer/PygameShader?style=plastic)
+![GitHub forks](https://img.shields.io/github/forks/yoyoberenguer/PygameShader?style=plastic)
+![GitHub issues](https://img.shields.io/github/issues/yoyoberenguer/PygameShader?style=plastic)
+![GitHub License](https://img.shields.io/github/license/yoyoberenguer/PygameShader?style=plastic)
+![GitHub last commit](https://img.shields.io/github/last-commit/yoyoberenguer/PygameShader?plastic)
+![PyPI Downloads](https://img.shields.io/pypi/dm/PygameShader?style=plastic&color=blue&logo=pypi)
 
 Summary – PygameShader 1.0.12
 
