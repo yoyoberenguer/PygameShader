@@ -34,6 +34,8 @@ import subprocess
 import shutil
 import re
 import msvcrt
+import os
+sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 from config import THREAD_NUMBER, OPENMP, OPENMP_PROC, LANGUAGE, __VERSION__, TEST_VERSION
 
 try:
@@ -751,14 +753,17 @@ print(
     "nvcc --version\n"
 )
 
-print("\nReady to start PygameShader compilation.")
-print("Press CTRL+C to abort or ENTER to continue.")
+if os.environ.get("CI") != "true":
 
-try:
-    input()
-except KeyboardInterrupt:
-    print("\nCompilation cancelled by user.")
-    raise SystemExit(1)
+    print("Ready to start PygameShader compilation.")
+    input("Press CTRL+C to abort or ENTER to continue.")
+
+    try:
+        input()
+    except KeyboardInterrupt:
+        print("\nCompilation cancelled by user.")
+        raise SystemExit(1)
+
 
 print("\nStarting compilation...\n")
 

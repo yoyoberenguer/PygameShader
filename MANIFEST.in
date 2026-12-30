@@ -5,6 +5,7 @@ include README.md
 include requirements.txt
 include PygameShaderLogo512x341.png
 include tree.txt
+include config.py
 
 
 
